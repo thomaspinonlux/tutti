@@ -8,7 +8,8 @@
  */
 
 import { api } from './api.js';
-import { loadMusicKitSdk } from './musickitLoader.js';
+import { loadMusicKitSdk, type MusicKitInstance } from './musickitLoader.js';
+import { borner } from './borner.js';
 import { supportsNativeAppleMusic } from './platform.js';
 import { nativeMusicKit } from './nativeMusicKit.js';
 
@@ -53,6 +54,101 @@ export async function getApplePublicTokens(workspaceId: string): Promise<ApplePu
   return api(`/api/auth/apple/token-public/${encodeURIComponent(workspaceId)}`);
 }
 
+// ─── fix/fenetre-apple-dans-le-clic (29/11) ─────────────────────────────────
+//
+// Thomas, en pleine soirée : « je clique sur Re-signer, ça marche pas, rien ne
+// se passe ». Au clic, on chargeait d'abord le jeton développeur, puis le
+// lecteur Apple, puis on le configurait, et SEULEMENT ENSUITE on demandait la
+// fenêtre de connexion Apple. Safari n'accepte une fenêtre que si elle s'ouvre
+// dans le clic lui-même : après ces attentes, il la bloque, sans un mot, et la
+// promesse d'Apple ne répond jamais. Bouton grisé pour toujours, aucun message.
+//
+// Désormais le lecteur est préparé À L'OUVERTURE DE LA PAGE. Au clic, la
+// demande de fenêtre part immédiatement, sans rien attendre avant. Et la
+// demande est bornée : si rien ne revient, on le dit et on explique quoi faire.
+
+let preparation: Promise<MusicKitInstance> | null = null;
+let lecteurPret: MusicKitInstance | null = null;
+
+/** Vrai dans la coque iPhone/iPad : la connexion passe par iOS, sans fenêtre. */
+export function connexionAppleParLeTelephone(): boolean {
+  return supportsNativeAppleMusic() && nativeMusicKit.isAvailable();
+}
+
+/**
+ * Prépare le lecteur Apple du navigateur (jeton développeur, script, réglage).
+ * À appeler à l'ouverture de la page, pour que le clic n'ait plus rien à
+ * attendre. `deconnecter` : ferme une connexion Apple restée ouverte dans ce
+ * navigateur, pour que la prochaine fenêtre demande bien QUEL compte signer.
+ */
+export async function preparerLecteurApple(deconnecter = false): Promise<void> {
+  if (connexionAppleParLeTelephone()) return;
+  if (!preparation) {
+    preparation = (async () => {
+      const { token } = await getAppleDeveloperToken();
+      const MusicKit = await loadMusicKitSdk();
+      return MusicKit.configure({ developerToken: token, app: { name: 'Tutti', build: '1.0.0' } });
+    })();
+    // Un échec ne doit pas condamner les essais suivants.
+    preparation.catch(() => {
+      preparation = null;
+    });
+  }
+  const music = await preparation;
+  if (deconnecter) {
+    try {
+      await music.unauthorize?.();
+    } catch {
+      /* aucune connexion ouverte : rien à faire */
+    }
+  }
+  lecteurPret = music;
+}
+
+/** Temps laissé pour taper l'identifiant Apple et le code de vérification. */
+const DELAI_FENETRE_APPLE_MS = 180_000;
+
+/**
+ * Demande à Apple un jeton d'écoute pour le compte que la personne signe.
+ * À appeler depuis un CLIC. Si le lecteur est prêt, la fenêtre est demandée
+ * dans le clic, avant toute attente.
+ */
+async function demanderJetonApple(deconnecterEnsuite: boolean): Promise<string> {
+  if (connexionAppleParLeTelephone()) {
+    const { token } = await getAppleDeveloperToken();
+    const { userToken } = await nativeMusicKit.getUserToken(token);
+    if (!userToken) throw new Error('Autorisation Apple Music annulée.');
+    return userToken;
+  }
+  // PAS d'attente ici quand le lecteur est prêt : c'est ce qui garde la
+  // fenêtre « dans le clic ». Sinon (page à peine ouverte) on prépare d'abord,
+  // au risque que le navigateur bloque — le message ci-dessous le dira.
+  if (!lecteurPret) await preparerLecteurApple(deconnecterEnsuite);
+  const music = lecteurPret;
+  if (!music) throw new Error("Le lecteur Apple Music ne s'est pas chargé. Rechargez la page.");
+  let jeton: string;
+  try {
+    jeton = await borner(music.authorize(), DELAI_FENETRE_APPLE_MS, 'Connexion Apple');
+  } catch (err: unknown) {
+    const detail = (err as Error)?.message ?? '';
+    throw new Error(
+      detail.includes('pas de réponse')
+        ? "La fenêtre de connexion Apple n'a rien renvoyé. Si aucune fenêtre ne s'est ouverte, votre navigateur bloque les fenêtres pop-up : autorisez-les pour tuttiparty.app, rechargez la page et recommencez."
+        : `Connexion Apple Music annulée ou refusée${detail ? ` (${detail})` : ''}. Si aucune fenêtre ne s'est ouverte, autorisez les fenêtres pop-up pour tuttiparty.app.`,
+    );
+  }
+  if (!jeton) throw new Error('Connexion Apple Music annulée.');
+  if (deconnecterEnsuite) {
+    // Prêt pour le compte suivant : la prochaine fenêtre redemandera le compte.
+    try {
+      await music.unauthorize?.();
+    } catch {
+      /* rien à faire */
+    }
+  }
+  return jeton;
+}
+
 /**
  * Connexion interactive Apple Music : charge MusicKit, configure avec le
  * developer token, ouvre le popup Apple (MusicKit.authorize) où le host se
@@ -60,30 +156,9 @@ export async function getApplePublicTokens(workspaceId: string): Promise<ApplePu
  * /connect. À appeler depuis un CLIC utilisateur (popup bloqué sinon).
  */
 export async function authorizeAppleMusic(): Promise<{ expires_at: string }> {
-  // Coque native (iPad/Mac) : le popup web `MusicKit.authorize()` (window.open)
-  // ne peut PAS s'ouvrir dans la WebView → connexion bloquée sur « chargement ».
-  // On passe par le plugin natif : dialogue d'autorisation iOS + Music User
-  // Token via StoreKit, puis persistance /connect (même finalité, sans popup).
-  if (supportsNativeAppleMusic() && nativeMusicKit.isAvailable()) {
-    const { token } = await getAppleDeveloperToken();
-    const { userToken } = await nativeMusicKit.getUserToken(token);
-    if (!userToken) {
-      throw new Error('Autorisation Apple Music annulée.');
-    }
-    return connectAppleMusic(userToken);
-  }
-
-  const { token } = await getAppleDeveloperToken();
-  const MusicKit = await loadMusicKitSdk();
-  const music = await MusicKit.configure({
-    developerToken: token,
-    app: { name: 'Tutti', build: '1.0.0' },
-  });
-  const musicUserToken = await music.authorize();
-  if (!musicUserToken) {
-    throw new Error('Autorisation Apple Music annulée.');
-  }
-  return connectAppleMusic(musicUserToken);
+  // Coque native : dialogue d'autorisation iOS, sans fenêtre web. Navigateur :
+  // fenêtre Apple demandée dans le clic (voir demanderJetonApple).
+  return connectAppleMusic(await demanderJetonApple(false));
 }
 
 // ─── feat/parc-comptes-apple ────────────────────────────────────────────────
@@ -129,21 +204,9 @@ export async function ajouterCompteApple(
   libelle: string,
   accountEmail?: string,
 ): Promise<{ compte: CompteApple; etat: EtatParc }> {
-  const { token } = await getAppleDeveloperToken();
-  const MusicKit = await loadMusicKitSdk();
-  const music = await MusicKit.configure({
-    developerToken: token,
-    app: { name: 'Tutti', build: '1.0.0' },
-  });
-  // Une session precedente peut rester ouverte : on se deconnecte d'abord,
-  // sinon Apple re-signe le MEME compte et on enregistre deux fois le meme.
-  try {
-    await music.unauthorize?.();
-  } catch {
-    /* pas de session ouverte : rien a faire */
-  }
-  const musicUserToken = await music.authorize();
-  if (!musicUserToken) throw new Error('Connexion Apple Music annulée.');
+  // La connexion précédente est fermée à la préparation de la page, sinon
+  // Apple re-signerait le MÊME compte et on l'enregistrerait deux fois.
+  const musicUserToken = await demanderJetonApple(true);
   return api('/api/comptes-apple', {
     method: 'POST',
     body: {
@@ -163,22 +226,12 @@ export async function majCompteApple(
 
 /** Re-signature : le jeton Apple a expiré, on en repose un neuf sur ce compte. */
 export async function resignerCompteApple(id: string): Promise<{ etat: EtatParc }> {
-  const { token } = await getAppleDeveloperToken();
-  const MusicKit = await loadMusicKitSdk();
-  const music = await MusicKit.configure({
-    developerToken: token,
-    app: { name: 'Tutti', build: '1.0.0' },
-  });
-  try {
-    await music.unauthorize?.();
-  } catch {
-    /* rien a faire */
-  }
-  const musicUserToken = await music.authorize();
-  if (!musicUserToken) throw new Error('Connexion Apple Music annulée.');
+  const musicUserToken = await demanderJetonApple(true);
   return api(`/api/comptes-apple/${encodeURIComponent(id)}`, {
     method: 'PATCH',
-    body: { music_user_token: musicUserToken },
+    // Un compte re-signé repart en service : il avait pu être mis de côté
+    // parce que son ancien jeton était refusé par Apple.
+    body: { music_user_token: musicUserToken, actif: true },
   });
 }
 

@@ -28,6 +28,7 @@ import {
 import {
   getAppleMusicStatus,
   authorizeAppleMusic,
+  preparerLecteurApple,
   disconnectAppleMusic,
   type AppleMusicStatus,
 } from '../../lib/appleMusic.js';
@@ -316,6 +317,13 @@ export function SettingsPage(): JSX.Element {
       setSpotifyBusy(false);
     }
   };
+
+  // fix/fenetre-apple-dans-le-clic — le lecteur Apple est préparé à
+  // l'ouverture des réglages : au clic sur « Connecter », la fenêtre Apple
+  // part tout de suite, sinon Safari la bloque sans rien dire.
+  useEffect(() => {
+    void preparerLecteurApple().catch(() => undefined);
+  }, []);
 
   // Apple Music — connexion interactive (popup MusicKit, pas de redirect OAuth).
   const handleAppleConnect = async (): Promise<void> => {
@@ -700,8 +708,8 @@ export function SettingsPage(): JSX.Element {
             </div>
             {apple !== null && !apple.configured && (
               <p className="font-mono text-xs text-ink-soft">
-                Apple Music n'est pas encore configuré côté serveur (clé MusicKit / env APPLE_*).
-                La connexion sera possible une fois le backend déployé.
+                Apple Music n'est pas encore configuré côté serveur (clé MusicKit / env APPLE_*). La
+                connexion sera possible une fois le backend déployé.
               </p>
             )}
             {appleToast && (

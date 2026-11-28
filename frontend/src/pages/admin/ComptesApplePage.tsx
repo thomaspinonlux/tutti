@@ -20,8 +20,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button, Card, Input, TitleHandwritten, Underline } from '../../components/ui/index.js';
 import {
   ajouterCompteApple,
+  connexionAppleParLeTelephone,
   listerComptesApple,
   majCompteApple,
+  preparerLecteurApple,
   resignerCompteApple,
   supprimerCompteApple,
   type CompteApple,
@@ -36,6 +38,27 @@ export function ComptesApplePage(): JSX.Element {
   const [occupe, setOccupe] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  // fix/fenetre-apple-dans-le-clic — le lecteur Apple est préparé dès
+  // l'ouverture de la page : au clic, la fenêtre de connexion part tout de
+  // suite. Tant qu'il n'est pas prêt, « Ajouter » et « Re-signer » attendent.
+  const parTelephone = connexionAppleParLeTelephone();
+  const [applePret, setApplePret] = useState<'en-cours' | 'pret' | 'echec'>(
+    parTelephone ? 'pret' : 'en-cours',
+  );
+  /** Une fenêtre Apple est attendue : on dit quoi faire si rien ne s'ouvre. */
+  const [attenteApple, setAttenteApple] = useState(false);
+
+  const preparerApple = useCallback((): void => {
+    if (connexionAppleParLeTelephone()) return;
+    setApplePret('en-cours');
+    preparerLecteurApple(true).then(
+      () => setApplePret('pret'),
+      () => setApplePret('echec'),
+    );
+  }, []);
+  useEffect(() => {
+    preparerApple();
+  }, [preparerApple]);
 
   const recharger = useCallback(async (): Promise<void> => {
     try {
@@ -51,11 +74,18 @@ export function ComptesApplePage(): JSX.Element {
     void recharger();
   }, [recharger]);
 
-  const agir = async (action: () => Promise<unknown>, message?: string): Promise<void> => {
+  const agir = async (
+    action: () => Promise<unknown>,
+    message?: string,
+    avecFenetreApple = false,
+  ): Promise<void> => {
     setOccupe(true);
     setErreur(null);
     setInfo(null);
+    setAttenteApple(avecFenetreApple);
     try {
+      // RIEN ne doit être attendu avant `action()` : pour une connexion Apple,
+      // c'est elle qui demande la fenêtre, et elle doit partir dans le clic.
       await action();
       if (message) setInfo(message);
       await recharger();
@@ -63,6 +93,7 @@ export function ComptesApplePage(): JSX.Element {
       setErreur((err as Error).message);
     } finally {
       setOccupe(false);
+      setAttenteApple(false);
     }
   };
 
@@ -72,11 +103,15 @@ export function ComptesApplePage(): JSX.Element {
       setErreur('Donnez un nom à ce compte (« Compte 1 », « Bar Nord »…).');
       return;
     }
-    void agir(async () => {
-      await ajouterCompteApple(nom, email.trim() || undefined);
-      setLibelle('');
-      setEmail('');
-    }, `Compte « ${nom} » ajouté au parc.`);
+    void agir(
+      async () => {
+        await ajouterCompteApple(nom, email.trim() || undefined);
+        setLibelle('');
+        setEmail('');
+      },
+      `Compte « ${nom} » ajouté au parc.`,
+      true,
+    );
   };
 
   return (
@@ -127,9 +162,9 @@ export function ComptesApplePage(): JSX.Element {
           Ajouter un compte
         </h2>
         <p className="font-editorial text-sm text-ink-soft mb-4">
-          La fenêtre Apple va s&apos;ouvrir : connectez-vous avec <strong>le compte à
-          enregistrer</strong>. Aucun mot de passe ne nous est transmis ni conservé — Apple ne nous
-          renvoie qu&apos;un jeton d&apos;accès.
+          La fenêtre Apple va s&apos;ouvrir : connectez-vous avec{' '}
+          <strong>le compte à enregistrer</strong>. Aucun mot de passe ne nous est transmis ni
+          conservé — Apple ne nous renvoie qu&apos;un jeton d&apos;accès.
         </p>
         <div className="flex flex-wrap gap-3 items-end">
           <div className="flex-1 min-w-[180px]">
@@ -156,11 +191,45 @@ export function ComptesApplePage(): JSX.Element {
               disabled={occupe}
             />
           </div>
-          <Button onClick={ajouter} disabled={occupe}>
+          <Button onClick={ajouter} disabled={occupe || applePret !== 'pret'}>
             {occupe ? 'Connexion…' : 'Se connecter à Apple'}
           </Button>
         </div>
       </Card>
+
+      {/* État de la connexion Apple : dit pourquoi les touches attendent, et
+          quoi faire si la fenêtre Apple ne s'ouvre pas. */}
+      {applePret === 'en-cours' && (
+        <p className="mb-4 font-mono text-xs text-ink-soft">
+          Préparation de la connexion Apple… « Ajouter » et « Re-signer » s&apos;activent dans un
+          instant.
+        </p>
+      )}
+      {applePret === 'echec' && (
+        <Card size="sm" className="mb-4 border-raspberry">
+          <p role="alert" className="text-sm text-raspberry">
+            La connexion Apple ne s&apos;est pas chargée (réseau, ou bloqueur de contenu).
+          </p>
+          <Button variant="ghost" onClick={preparerApple} className="mt-2">
+            Réessayer
+          </Button>
+        </Card>
+      )}
+      {attenteApple && (
+        <Card size="sm" className="mb-4">
+          <p className="text-sm">
+            {parTelephone
+              ? "Votre iPhone ou iPad va demander l'autorisation Apple Music : acceptez-la."
+              : "Une fenêtre Apple s'ouvre : connectez-vous avec le compte à enregistrer."}
+          </p>
+          {!parTelephone && (
+            <p className="mt-1 text-sm text-ink-soft">
+              Si aucune fenêtre ne s&apos;ouvre, votre navigateur bloque les fenêtres pop-up :
+              autorisez-les pour tuttiparty.app, rechargez la page et recommencez.
+            </p>
+          )}
+        </Card>
+      )}
 
       {erreur && (
         <Card size="lg" className="mb-6">
@@ -202,10 +271,11 @@ export function ComptesApplePage(): JSX.Element {
                   onClick={() =>
                     void agir(
                       () => resignerCompteApple(c.id),
-                      `Jeton de « ${c.libelle} » renouvelé.`,
+                      `Jeton de « ${c.libelle} » renouvelé, compte remis en service.`,
+                      true,
                     )
                   }
-                  disabled={occupe}
+                  disabled={occupe || applePret !== 'pret'}
                 >
                   Re-signer
                 </Button>
@@ -224,10 +294,7 @@ export function ComptesApplePage(): JSX.Element {
                 <Button
                   variant="ghost"
                   onClick={() =>
-                    void agir(
-                      () => supprimerCompteApple(c.id),
-                      `« ${c.libelle} » retiré du parc.`,
-                    )
+                    void agir(() => supprimerCompteApple(c.id), `« ${c.libelle} » retiré du parc.`)
                   }
                   disabled={occupe || c.occupe_par !== null}
                 >
