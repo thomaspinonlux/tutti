@@ -263,6 +263,15 @@ httpServer.listen(PORT, () => {
       startAppleCatalogueCron();
     });
   }
+
+  // fix/jetons-du-parc-controles — les comptes Apple du parc sont recontrôlés
+  // auprès d'Apple toutes les six heures : un jeton refusé est mis de côté et
+  // le propriétaire est prévenu par e-mail, au lieu de le découvrir en soirée.
+  if (NODE_ENV === 'production') {
+    void import('./lib/parcComptesApple.js').then(({ demarrerControleDuParc }) => {
+      demarrerControleDuParc();
+    });
+  }
 });
 
 // Gestion propre des arrêts

@@ -18,7 +18,7 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { isSuperAdminEmail } from '../lib/superAdmin.js';
-import { reserverCompteApple, ParcCompletError } from '../lib/parcComptesApple.js';
+import { reserverCompteAppleControle, ParcCompletError } from '../lib/parcComptesApple.js';
 import { prisma } from '../lib/prisma.js';
 import {
   AppleTokenError,
@@ -246,7 +246,8 @@ router.get(
           select: { role: true },
         });
         const estClient = membre?.role === 'CLIENT' && !isSuperAdminEmail(req.userEmail);
-        const compte = await reserverCompteApple(session.id, {
+        // fix/jetons-du-parc-controles — jamais un jeton qu'Apple refuse.
+        const compte = await reserverCompteAppleControle(session.id, {
           garderUnPourLeProprietaire: estClient,
         });
         musicUserToken = compte.music_user_token;

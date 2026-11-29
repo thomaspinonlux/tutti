@@ -25,10 +25,16 @@ import { requireAuth } from '../middleware/auth.js';
 
 import { requireWorkspace } from '../middleware/tenant.js';
 import { requireOwner } from '../middleware/proprietaire.js';
-import { etatDuParc } from '../lib/parcComptesApple.js';
+import { comptesARessigner, controlerJetonApple, etatDuParc } from '../lib/parcComptesApple.js';
 
 const router: Router = Router();
 router.use(requireAuth, requireWorkspace, requireOwner);
+
+/** Pour le bandeau du tableau de bord : les comptes qu'Apple refuse. */
+router.get('/a-resigner', async (_req: Request, res: Response): Promise<void> => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ comptes: await comptesARessigner() });
+});
 
 /** Liste du parc + combien de parties peuvent encore démarrer. */
 router.get('/', async (_req: Request, res: Response): Promise<void> => {
@@ -43,7 +49,9 @@ router.get('/', async (_req: Request, res: Response): Promise<void> => {
         expires_at: true,
         verifie_le: true,
         created_at: true,
-        // JAMAIS le jeton : il ne ressort pas du serveur.
+        // Lu ici pour le contrôle auprès d'Apple, JAMAIS renvoyé : le jeton
+        // ne ressort pas du serveur.
+        music_user_token: true,
         sessions: {
           where: { status: { in: ['WAITING', 'PLAYING'] } },
           select: { id: true, name: true },
@@ -52,8 +60,15 @@ router.get('/', async (_req: Request, res: Response): Promise<void> => {
     }),
     etatDuParc(),
   ]);
+  // fix/jetons-du-parc-controles — l'écran dit pour CHAQUE compte si Apple
+  // accepte encore son jeton. Contrôle frais à chaque ouverture de la page :
+  // c'est le seul endroit où un jeton mort se voit avant une soirée.
+  const etats = await Promise.all(
+    comptes.map((c) => controlerJetonApple(c.music_user_token, { frais: true })),
+  );
   res.json({
-    comptes: comptes.map((c) => ({
+    comptes: comptes.map((c, i) => ({
+      etat_jeton: etats[i],
       id: c.id,
       libelle: c.libelle,
       account_email: c.account_email,
@@ -80,7 +95,20 @@ router.post('/', async (req: Request, res: Response): Promise<void> => {
   const parsed = ajoutSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
-      error: { code: 'VALIDATION_ERROR', message: 'Body invalide', details: parsed.error.flatten() },
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Body invalide',
+        details: parsed.error.flatten(),
+      },
+    });
+    return;
+  }
+  if ((await controlerJetonApple(parsed.data.music_user_token, { frais: true })) === 'refuse') {
+    res.status(409).json({
+      error: {
+        code: 'JETON_APPLE_REFUSE',
+        message: 'Apple refuse ce jeton. Recommencez la connexion Apple avec le bon compte.',
+      },
     });
     return;
   }
@@ -109,6 +137,38 @@ router.patch('/:id', async (req: Request<{ id: string }>, res: Response): Promis
   if (!parsed.success) {
     res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Body invalide' } });
     return;
+  }
+  // fix/jetons-du-parc-controles — on ne remet pas en service, et on
+  // n'enregistre pas, un jeton qu'Apple refuse : le serveur le redonnerait à
+  // une partie, qui se retrouverait à demander une connexion Apple.
+  if (parsed.data.music_user_token) {
+    if ((await controlerJetonApple(parsed.data.music_user_token, { frais: true })) === 'refuse') {
+      res.status(409).json({
+        error: {
+          code: 'JETON_APPLE_REFUSE',
+          message: 'Apple refuse ce jeton. Recommencez la connexion Apple avec le bon compte.',
+        },
+      });
+      return;
+    }
+  } else if (parsed.data.actif === true) {
+    const actuel = await prisma.appleMusicAccount.findUnique({
+      where: { id: req.params.id },
+      select: { music_user_token: true },
+    });
+    if (
+      actuel &&
+      (await controlerJetonApple(actuel.music_user_token, { frais: true })) === 'refuse'
+    ) {
+      res.status(409).json({
+        error: {
+          code: 'JETON_APPLE_REFUSE',
+          message:
+            'Apple refuse le jeton de ce compte : « Réactiver » ne suffit pas. Utilisez « Re-signer » pour reconnecter le compte.',
+        },
+      });
+      return;
+    }
   }
   const maj = await prisma.appleMusicAccount.updateMany({
     where: { id: req.params.id },
