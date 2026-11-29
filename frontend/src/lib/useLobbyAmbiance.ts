@@ -9,12 +9,14 @@
  * audio de la WebView pendant l'aller-retour — c'est la cause la plus
  * fréquente d'un premier morceau qui ne part pas (cf. lib/audioUnlock.ts).
  *
- * Deux chemins, dans cet ordre :
+ * Trois chemins, dans cet ordre :
  *
  *   1. iPad natif + playlist Apple Music réglée → le pont natif joue cette
  *      playlist en aléatoire et en boucle (vraie musique, jamais lassante).
- *   2. Sinon → `useSelectionBackgroundMusic`, la boucle MP3 intégrée, qui
- *      marche partout (web, desktop, iPad sans playlist réglée).
+ *   2. Console web + compte Apple prêt → la même playlist, dans le lecteur web
+ *      du jeu (feat/accueil-apple-sur-le-web, 29/11).
+ *   3. Sinon → `useSelectionBackgroundMusic`, la boucle MP3 intégrée, qui
+ *      marche partout (quiz, pas de compte Apple, playlist refusée).
  *
  * Le chemin 1 partage la file de `ApplicationMusicPlayer` avec le jeu : il la
  * REND explicitement (`stopAmbiance`) avant que la partie démarre, pour que le
@@ -28,12 +30,30 @@
  * L'ambiance passe par le lecteur Apple (playlist par défaut : Chill House),
  * et quand un morceau du jeu prend la suite, le lecteur n'est pas mis en
  * pause : le morceau remplace l'ambiance par insertion + saut.
+ *
+ * feat/accueil-apple-sur-le-web (29/11) — Thomas : « sur le web, la musique
+ * d'accueil, c'est l'ancienne ». Le web n'avait jamais reçu le chemin Apple.
+ * Il joue maintenant la playlist dans le lecteur web du jeu : même compte,
+ * même lecteur, et la boucle intégrée ne sert plus que de secours (lecteur
+ * pas prêt après 10 s, playlist refusée). Le navigateur peut exiger un geste
+ * avant de laisser sortir le son : on relance au premier toucher ou clic.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { nativeMusicKit } from './nativeMusicKit.js';
 import { remoteLog } from './remoteLog.js';
+import type { EtatAmbianceWeb } from './useAppleMusicPlayer.js';
 import { useSelectionBackgroundMusic } from './useSelectionBackgroundMusic.js';
+
+/** Le lecteur Apple du web, vu par la musique d'accueil. */
+export interface LecteurWebAccueil {
+  /** Lecteur chargé et compte Apple accepté : la playlist peut partir. */
+  pret: boolean;
+  /** Lecteur en erreur ou sans compte : inutile d'attendre, boucle intégrée. */
+  enEchec: boolean;
+  jouer: (playlistId: string, aleatoire: boolean) => Promise<EtatAmbianceWeb>;
+  arreter: () => Promise<void>;
+}
 
 interface Options {
   /** true = phase d'attente / entre-manches / sélection : il faut du son. */
@@ -60,6 +80,12 @@ interface Options {
    * ne démarre pas, on le met en pause pour ne pas le laisser jouer.
    */
   pauseSiEchec: boolean;
+  /**
+   * feat/accueil-apple-sur-le-web — le lecteur Apple du web quand la musique
+   * d'accueil doit passer par lui (console web, blind test, compte Apple
+   * obtenu). null = pas de chemin Apple sur le web (quiz, pas de compte…).
+   */
+  web?: LecteurWebAccueil | null;
 }
 
 interface Resultat {
@@ -75,6 +101,21 @@ interface Resultat {
 /** Nombre d'essais si le lecteur est occupé (préchauffage en cours…). */
 const ESSAIS_AMBIANCE = 5;
 const ECART_ESSAIS_MS = 3000;
+/** Web : attente du lecteur Apple avant de se rabattre sur la boucle intégrée. */
+const ATTENTE_LECTEUR_WEB_MS = 10_000;
+/**
+ * Web : quelques nouveaux essais d'office tant que le son ne sort pas. Au-delà,
+ * seul un geste sur la page peut le débloquer : on continue de l'attendre.
+ */
+const ESSAIS_WEB = 6;
+const ECART_ESSAIS_WEB_MS = 5000;
+/**
+ * Gestes pendant lesquels un navigateur accepte de laisser sortir le son
+ * (doigt relevé, clic, touche). Un toucher en produit deux d'affilée
+ * (touchend puis click) : le second est ignoré.
+ */
+const GESTES = ['touchend', 'click', 'keydown'] as const;
+const ECART_ENTRE_GESTES_MS = 700;
 
 export function useLobbyAmbiance({
   enabled,
@@ -83,6 +124,7 @@ export function useLobbyAmbiance({
   appleSeul,
   sortieVersJeu,
   pauseSiEchec,
+  web = null,
 }: Options): Resultat {
   const [surApple, setSurApple] = useState(false);
   /** Garde-fou : une seule tentative par entrée en phase d'attente. */
@@ -164,9 +206,121 @@ export function useLobbyAmbiance({
     };
   }, [peutApple, playlistId, aleatoire]);
 
+  // ── Console web : la playlist d'accueil dans le lecteur Apple du jeu ───────
+  const appleWeb = !appleNatif && web !== null && playlistId !== null && playlistId !== '';
+  const webPret = appleWeb && web !== null && web.pret;
+  const webEnEchec = appleWeb && web !== null && web.enEchec;
+  /** La playlist n'a pas pu partir (refusée par Apple). */
+  const [webRate, setWebRate] = useState(false);
+  /** Le lecteur web n'est toujours pas prêt après l'attente. */
+  const [webTropLong, setWebTropLong] = useState(false);
+  const webRef = useRef(web);
+  webRef.current = web;
+
+  // À chaque nouvelle phase d'attente, on redonne sa chance à Apple.
+  useEffect(() => {
+    if (enabled) return;
+    setWebRate(false);
+    setWebTropLong(false);
+  }, [enabled]);
+
+  useEffect(() => {
+    if (!enabled || !appleWeb || webPret || webEnEchec) return;
+    const minuteur = window.setTimeout(() => {
+      setWebTropLong(true);
+      remoteLog(
+        'ambiance',
+        'musique d accueil web : lecteur Apple pas prêt après 10 s — boucle intégrée',
+        {},
+        'warn',
+      );
+    }, ATTENTE_LECTEUR_WEB_MS);
+    return () => window.clearTimeout(minuteur);
+  }, [enabled, appleWeb, webPret, webEnEchec]);
+
+  const jouerSurLeWeb = enabled && webPret && !webRate && playlistId !== null;
+  useEffect(() => {
+    if (!jouerSurLeWeb || playlistId === null) return;
+    let vivant = true;
+    let minuteur: number | null = null;
+    let essais = 0;
+    let lance = false;
+    // Gardé pour la sortie : au moment du nettoyage, `webRef` peut déjà valoir
+    // null (le chemin Apple vient d'être retiré) alors qu'il faut bien arrêter
+    // la playlist qui joue.
+    const arreterLeLecteur = webRef.current?.arreter;
+    const retirerLesGestes = (): void => {
+      for (const geste of GESTES) window.removeEventListener(geste, surGeste);
+    };
+    const tenter = async (dansUnGeste: boolean): Promise<void> => {
+      if (!vivant || lance) return;
+      const lecteur = webRef.current;
+      if (!lecteur) return;
+      const reponse = await lecteur.jouer(playlistId, aleatoire);
+      if (!vivant || lance || reponse === 'annule') return;
+      if (reponse === 'joue') {
+        lance = true;
+        retirerLesGestes();
+        if (minuteur !== null) window.clearTimeout(minuteur);
+        setSurApple(true);
+        remoteLog('ambiance', 'musique d accueil web : playlist Apple en lecture', {
+          playlistId,
+          essais,
+          dansUnGeste,
+        });
+        return;
+      }
+      if (reponse === 'echec') {
+        retirerLesGestes();
+        setWebRate(true);
+        remoteLog(
+          'ambiance',
+          'musique d accueil web : playlist Apple refusée — boucle intégrée',
+          { playlistId },
+          'warn',
+        );
+        return;
+      }
+      // 'bloque' : le navigateur retient le son tant que personne n'a touché
+      // la page. Les écouteurs ci-dessous relancent au premier geste ; on
+      // réessaie aussi quelques fois d'office, au cas où le son tardait juste.
+      if (dansUnGeste) return;
+      essais += 1;
+      if (essais === 1) {
+        remoteLog('ambiance', 'musique d accueil web : son retenu, attente d un geste', {
+          playlistId,
+        });
+      }
+      if (essais >= ESSAIS_WEB) return;
+      minuteur = window.setTimeout(() => void tenter(false), ECART_ESSAIS_WEB_MS);
+    };
+    let dernierGeste = 0;
+    function surGeste(): void {
+      const maintenant = Date.now();
+      if (maintenant - dernierGeste < ECART_ENTRE_GESTES_MS) return;
+      dernierGeste = maintenant;
+      void tenter(true);
+    }
+    for (const geste of GESTES) window.addEventListener(geste, surGeste);
+    void tenter(false);
+
+    return () => {
+      vivant = false;
+      if (minuteur !== null) window.clearTimeout(minuteur);
+      retirerLesGestes();
+      // Sans effet si un morceau du jeu a déjà pris la suite (cf. stopAmbiance).
+      void arreterLeLecteur?.();
+      setSurApple(false);
+    };
+  }, [jouerSurLeWeb, playlistId, aleatoire]);
+
   // Boucle MP3 intégrée : partout SAUF sur l'iPad natif quand Apple fait tout
-  // le son (fix/un-seul-lecteur — même pas en secours).
-  useSelectionBackgroundMusic({ enabled: enabled && !appleNatif });
+  // le son (fix/un-seul-lecteur — même pas en secours). Sur le web, elle ne
+  // joue que si la playlist Apple ne peut pas : pas de chemin Apple, lecteur
+  // en erreur ou trop long à venir, playlist refusée.
+  const boucleIntegree =
+    !appleNatif && (!appleWeb || webEnEchec || webRate || (webTropLong && !webPret));
+  useSelectionBackgroundMusic({ enabled: enabled && boucleIntegree });
 
   return { arreter, surApple };
 }

@@ -963,7 +963,7 @@ function HostPageInner(): JSX.Element {
   // lecture full-track (sinon MusicKit tombe en preview 30 s). Le token vit en
   // base (music_provider_credentials) ; on le récupère via l'endpoint public
   // (gated session active) et on le passe au hook Apple.
-  const [appleUserToken, setAppleUserToken] = useState<string | null>(null);
+  // (l'état `appleUserToken` est déclaré plus bas, avec la musique d'accueil)
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   // BUG 2/3 — true dès que le statut Apple est connu (succès OU échec), pour ne
   // pas présélectionner YouTube par défaut avant d'avoir la réponse.
@@ -1016,21 +1016,32 @@ function HostPageInner(): JSX.Element {
   // (extrait audio ou vidéo), puis reprend.
   const [musiqueQuizCoupee, setMusiqueQuizCoupee] = useState(false);
   const [quizMediaEnCours, setQuizMediaEnCours] = useState(false);
-  const salon = useLobbyAmbiance({
-    enabled:
-      ambianceChargee &&
-      appleStatusLoaded &&
-      (session?.game_type === 'QUIZZ'
-        ? session.status !== 'ENDED' && !musiqueQuizCoupee && !quizMediaEnCours
-        : effectivePhase === 'waiting' ||
-          effectivePhase === 'intermission' ||
-          effectivePhase === 'roundSelection'),
-    playlistId: ambiance.playlistId,
-    aleatoire: ambiance.aleatoire,
-    appleSeul,
-    sortieVersJeu: appleSeul && effectivePhase === 'roundPlaying',
-    pauseSiEchec: appleSeul && effectivePhase !== 'waiting',
-  });
+  // feat/accueil-apple-sur-le-web — Thomas, 29/11 : « sur le web, la musique
+  // d'accueil, c'est l'ancienne ». Sur la console web, la playlist d'accueil
+  // passe par le lecteur Apple du jeu dès qu'un compte a été obtenu pour cette
+  // partie (parc ou compte de l'espace). Mêmes conditions que dans l'app : pas
+  // au quiz, pas quand la manche se joue sur une autre source.
+  const [appleUserToken, setAppleUserToken] = useState<string | null>(null);
+  // true dès que la demande de compte Apple pour cette partie a répondu (oui
+  // ou non). Avant, la musique d'accueil attend : démarrer la boucle intégrée
+  // pour la couper deux secondes plus tard s'entendrait dans la salle.
+  const [jetonAppleRegle, setJetonAppleRegle] = useState(false);
+  useEffect(() => {
+    if (!appleStatusLoaded || !appleConnected || jetonAppleRegle) return;
+    // La réponse peut ne jamais venir (réseau) : on n'attend pas plus de 8 s.
+    const minuteur = window.setTimeout(() => setJetonAppleRegle(true), 8000);
+    return () => window.clearTimeout(minuteur);
+  }, [appleStatusLoaded, appleConnected, jetonAppleRegle]);
+  const ambianceAppleWeb =
+    !isCapacitorNative() &&
+    appleConnected &&
+    appleUserToken !== null &&
+    ambianceChargee &&
+    !!ambiance.playlistId &&
+    !!session &&
+    session.status !== 'ENDED' &&
+    session.game_type !== 'QUIZZ' &&
+    (sourceDuJeu === null || sourceDuJeu === 'apple_music');
   // BONUS — récupère le Music User Token dès qu'Apple est connecté + workspace
   // connu (session active requise côté backend). Best-effort : un échec laisse
   // le token null → le hook remontera APPLE_NOT_AUTHORIZED au lieu de jouer des
@@ -1040,10 +1051,14 @@ function HostPageInner(): JSX.Element {
     let cancelled = false;
     void getApplePublicTokens(workspaceId)
       .then((tk) => {
-        if (!cancelled) setAppleUserToken(tk.music_user_token ?? null);
+        if (cancelled) return;
+        setAppleUserToken(tk.music_user_token ?? null);
+        setJetonAppleRegle(true);
       })
       .catch(() => {
-        if (!cancelled) setAppleUserToken(null);
+        if (cancelled) return;
+        setAppleUserToken(null);
+        setJetonAppleRegle(true);
       });
     return () => {
       cancelled = true;
@@ -1115,10 +1130,42 @@ function HostPageInner(): JSX.Element {
   // feat/apple-music — MusicKit initialisé UNIQUEMENT si la source active est
   // Apple + compte connecté (comme Spotify). Sinon SDK jamais chargé.
   const apple = useAppleMusicPlayer({
-    enabled: appleConnected && playerAlive && audioProvider === 'apple_music',
+    // feat/accueil-apple-sur-le-web — sur le web, le lecteur est aussi chargé
+    // dès l'accueil quand il doit jouer la playlist d'attente.
+    enabled:
+      appleConnected && ((playerAlive && audioProvider === 'apple_music') || ambianceAppleWeb),
     // BONUS — injecte le Music User Token du host → MusicKit autorisé →
     // lecture full-track (au lieu de preview 30 s).
     musicUserToken: appleUserToken,
+  });
+  // Musique d'accueil — déclarée après le lecteur Apple, dont le web a besoin.
+  const salon = useLobbyAmbiance({
+    enabled:
+      ambianceChargee &&
+      appleStatusLoaded &&
+      // Web : on attend de connaître la partie (quiz ou blind test) et, au blind
+      // test, de savoir si un compte Apple a été obtenu. Sinon l'ancienne
+      // boucle partait une seconde avant d'être coupée par la playlist.
+      (isCapacitorNative() ||
+        (!!session && (!appleConnected || jetonAppleRegle || session.game_type === 'QUIZZ'))) &&
+      (session?.game_type === 'QUIZZ'
+        ? session.status !== 'ENDED' && !musiqueQuizCoupee && !quizMediaEnCours
+        : effectivePhase === 'waiting' ||
+          effectivePhase === 'intermission' ||
+          effectivePhase === 'roundSelection'),
+    playlistId: ambiance.playlistId,
+    aleatoire: ambiance.aleatoire,
+    appleSeul,
+    sortieVersJeu: appleSeul && effectivePhase === 'roundPlaying',
+    pauseSiEchec: appleSeul && effectivePhase !== 'waiting',
+    web: ambianceAppleWeb
+      ? {
+          pret: apple.status === 'ready' && apple.isAuthorized,
+          enEchec: apple.status === 'error' || (apple.status === 'ready' && !apple.isAuthorized),
+          jouer: apple.playAmbiance,
+          arreter: apple.stopAmbiance,
+        }
+      : null,
   });
   // feat/detect-content-blocker-youtube — lit isStandalone pour adapter
   // les instructions du ContentBlockerWarning (PWA vs Safari classique).

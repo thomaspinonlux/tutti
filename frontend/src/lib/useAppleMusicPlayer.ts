@@ -18,8 +18,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAppleDeveloperToken } from './appleMusic.js';
 import {
+  demarrageEnSuspens,
   interdireLaDeconnexionChezApple,
   loadMusicKitSdk,
+  terminerLeDemarrageEnSuspens,
   type MusicKitInstance,
 } from './musickitLoader.js';
 import { borner } from './borner.js';
@@ -55,6 +57,48 @@ export interface UseAppleMusicPlayerOptions {
 }
 
 export type EtatPrechauffage = 'en-cours' | 'pret' | 'indisponible' | 'echec';
+
+/**
+ * feat/accueil-apple-sur-le-web — réponse du lecteur web à « joue la playlist
+ * d'accueil » :
+ *   - 'joue'   : la musique sort ;
+ *   - 'bloque' : la file est prête mais le navigateur attend un geste (toucher,
+ *                clic) pour laisser sortir le son ;
+ *   - 'echec'  : pas de lecteur, pas de compte, playlist refusée ;
+ *   - 'annule' : un ordre plus récent (arrêt, morceau du jeu) a pris la suite.
+ */
+export type EtatAmbianceWeb = 'joue' | 'bloque' | 'echec' | 'annule';
+
+/**
+ * fix/lecteur-web-retenu — le navigateur laisse-t-il sortir du son sans geste ?
+ * On le lui demande avec un son vide, sur un élément à part : la réponse ne
+ * touche pas au lecteur d'Apple.
+ */
+const SON_VIDE =
+  'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+async function sonPermisSansGeste(): Promise<boolean> {
+  try {
+    const essai = new Audio(SON_VIDE);
+    essai.volume = 0.01;
+    await essai.play();
+    essai.pause();
+    return true;
+  } catch (err: unknown) {
+    // Seul un refus explicite du navigateur compte ; tout autre échec (format
+    // du son vide non lu, par exemple) ne dit rien.
+    return (err as { name?: string } | null)?.name !== 'NotAllowedError';
+  }
+}
+
+/** Ordre de lecture du lecteur web (MusicKit.PlayerShuffleMode / RepeatMode). */
+function reglerModes(music: MusicKitInstance, aleatoire: boolean, enBoucle: boolean): void {
+  try {
+    music.shuffleMode = aleatoire ? 1 : 0;
+    music.repeatMode = enBoucle ? 2 : 0;
+  } catch {
+    /* réglage best-effort : la lecture reste possible sans lui */
+  }
+}
 
 /** Une seule fois par lancement de l'app (le hook peut être remonté). */
 let prechauffageLance = false;
@@ -114,6 +158,15 @@ export interface UseAppleMusicPlayerResult {
    * succès. Miroir de youtube.tapToStart / spotify.unblockAudio.
    */
   unblockAudio: () => Promise<boolean>;
+  /**
+   * feat/accueil-apple-sur-le-web — joue la playlist d'accueil dans le lecteur
+   * web (en boucle, aléatoire si demandé). Tant qu'elle tient le lecteur, les
+   * « pause » du jeu sont ignorées : seuls `stopAmbiance` ou un morceau du jeu
+   * (`play`) l'arrêtent. Sans effet dans l'app (le pont natif a son chemin).
+   */
+  playAmbiance: (playlistId: string, aleatoire: boolean) => Promise<EtatAmbianceWeb>;
+  /** Arrête la playlist d'accueil — sauf si un morceau du jeu a déjà pris la suite. */
+  stopAmbiance: () => Promise<void>;
 }
 
 /**
@@ -209,6 +262,63 @@ export function useAppleMusicPlayer({
   // changement = le lecteur a enchaîné TOUT SEUL sur le titre préchargé → on
   // coupe : ce son est celui de la PROCHAINE réponse.
   const queueChangeAllowedUntilRef = useRef<number>(0);
+  // feat/accueil-apple-sur-le-web — la playlist d'accueil TIENT le lecteur web
+  // (elle joue, ou attend un geste pour jouer).
+  const ambianceRef = useRef(false);
+  // Playlist d'accueil actuellement chargée dans la file du lecteur web (même
+  // en pause). null = la file appartient au jeu.
+  const ambianceFileRef = useRef<string | null>(null);
+  // Chaque ordre (accueil, arrêt, morceau du jeu) périme les ordres d'accueil
+  // encore en vol.
+  const ambianceJetonRef = useRef(0);
+  // Chargement de la playlist d'accueil en cours chez Apple. Un morceau du jeu
+  // demandé pendant ce temps attend qu'il soit fini, sinon la playlist
+  // arriverait dans la file APRÈS lui et prendrait sa place.
+  const ambianceChargementRef = useRef<Promise<unknown> | null>(null);
+  const attendreLAccueilEnVol = useCallback(async (): Promise<void> => {
+    const enVol = ambianceChargementRef.current;
+    if (!enVol) return;
+    await Promise.race([
+      enVol.catch(() => undefined),
+      new Promise((r) => window.setTimeout(r, 5000)),
+    ]);
+  }, []);
+  // fix/lecteur-web-retenu — cf. musickitLoader.demarrageEnSuspens.
+  // Heure du dernier « play » donné au lecteur web, et constat que le
+  // navigateur a retenu le son (sonde faite après un démarrage sans lecture).
+  const dernierPlayRef = useRef(0);
+  const sonRetenuRef = useRef(false);
+  // Morceau du jeu actuellement chargé dans la file du lecteur web.
+  const fileJeuRef = useRef<string | null>(null);
+  /** Donne « play » au lecteur web en notant l'heure. */
+  const jouerLecteur = useCallback((music: MusicKitInstance): Promise<void> => {
+    dernierPlayRef.current = Date.now();
+    return music.play();
+  }, []);
+  /**
+   * Avant tout ordre qui attendrait la fin d'un démarrage (pause, nouvelle
+   * file) : si un démarrage est resté en suspens et qu'il est périmé, on le
+   * termine. Périmé = le son joue malgré lui, ou le navigateur a retenu le
+   * son, ou il traîne depuis plus de 4 s.
+   */
+  const libererSiPerime = useCallback((music: MusicKitInstance): void => {
+    if (!demarrageEnSuspens(music)) {
+      sonRetenuRef.current = false;
+      return;
+    }
+    const perime =
+      music.isPlaying || sonRetenuRef.current || Date.now() - dernierPlayRef.current > 4000;
+    if (!perime) return;
+    sonRetenuRef.current = false;
+    if (terminerLeDemarrageEnSuspens(music)) {
+      remoteLog(
+        'apple',
+        'lecteur web : démarrage resté en suspens (son retenu par le navigateur) — terminé',
+        {},
+        'warn',
+      );
+    }
+  }, []);
   // Vérifie 1,5 s après play() que la lecture a bien démarré (sinon → bloqué).
   const unlockCheckRef = useRef<number | null>(null);
   const enabledRef = useRef(enabled);
@@ -247,6 +357,13 @@ export function useAppleMusicPlayer({
         });
         if (cancelled) return;
         musicRef.current = music;
+        // `configure` rend un lecteur NEUF (et ferme l'ancien) : sa file est
+        // vide, rien de ce qu'on savait de l'ancienne ne vaut plus.
+        ambianceFileRef.current = null;
+        ambianceChargementRef.current = null;
+        fileJeuRef.current = null;
+        preparedNextRef.current = null;
+        sonRetenuRef.current = false;
         // fix/ne-jamais-annuler-un-jeton — ce lecteur reçoit un jeton du parc :
         // il ne doit en aucun cas le faire annuler par Apple, même sur erreur.
         interdireLaDeconnexionChezApple(music);
@@ -295,6 +412,8 @@ export function useAppleMusicPlayer({
         // partir. Au bout de quelques manches, le garde-fou d'avance de file
         // se déclenchait en cascade et mettait la musique en pause tout seul.
         const onQueue = (): void => {
+          // La playlist d'accueil enchaîne ses titres toute seule : c'est voulu.
+          if (ambianceRef.current || ambianceFileRef.current !== null) return;
           if (Date.now() > queueChangeAllowedUntilRef.current) {
             console.warn('[Apple] avance de file NON demandée → pause immédiate');
             void musicRef.current?.pause();
@@ -430,6 +549,11 @@ export function useAppleMusicPlayer({
       if (!m.isPlaying) {
         console.warn('[Apple] play did not start after 1.5s → audioBlocked=true (UI fallback)');
         setAudioBlocked(true);
+        // Le navigateur a-t-il retenu le son ? Si oui le lecteur est coincé :
+        // on le note pour le libérer au prochain ordre.
+        void sonPermisSansGeste().then((permis) => {
+          if (!permis) sonRetenuRef.current = true;
+        });
       }
     }, 1500);
   }, []);
@@ -551,6 +675,16 @@ export function useAppleMusicPlayer({
       }
       const music = musicRef.current;
       if (!music || !enabledRef.current) return false;
+      // feat/accueil-apple-sur-le-web — LE JEU PREND LA MAIN. À partir d'ici la
+      // playlist d'accueil ne tient plus le lecteur ; si le morceau ne peut pas
+      // partir, on la fait taire plutôt que de la laisser jouer sur la manche.
+      ambianceJetonRef.current += 1;
+      ambianceRef.current = false;
+      const faireTaireLAccueil = (): void => {
+        if (ambianceFileRef.current === null) return;
+        libererSiPerime(music);
+        void music.pause().catch(() => undefined);
+      };
       // BONUS — un MusicKit NON autorisé ne joue que des extraits de 30 s
       // (preview). Plutôt que de dégrader silencieusement, on lève l'overlay de
       // secours : le tap user (geste frais) déclenchera authorize()+play via
@@ -560,13 +694,24 @@ export function useAppleMusicPlayer({
         setIsAuthorized(false);
         setErrorCode('APPLE_NOT_AUTHORIZED');
         setAudioBlocked(true);
+        faireTaireLAccueil();
         return false;
       }
       try {
         preparedNextRef.current = null; // nouvelle file → l'ancien préchargé est perdu
+        // Un démarrage resté en suspens ferait attendre la nouvelle file sans fin.
+        libererSiPerime(music);
+        await attendreLAccueilEnVol();
+        libererSiPerime(music);
         queueChangeAllowedUntilRef.current = Date.now() + 4000;
+        fileJeuRef.current = null;
         await music.setQueue({ song: catalogId });
-        await music.play();
+        fileJeuRef.current = catalogId;
+        if (ambianceFileRef.current !== null) {
+          ambianceFileRef.current = null;
+          reglerModes(music, false, false);
+        }
+        await jouerLecteur(music);
         // La lecture peut échouer silencieusement (autoplay policy) sans throw :
         // on vérifie l'état réel 1,5 s plus tard.
         scheduleUnlockCheck();
@@ -576,11 +721,12 @@ export function useAppleMusicPlayer({
         // ("play() failed because the user didn't interact…"). On NE remonte
         // PAS une erreur bloquante : on lève l'overlay de secours (geste frais).
         console.warn('[Apple] play() rejected → audioBlocked=true:', (err as Error).message);
+        faireTaireLAccueil();
         setAudioBlocked(true);
         return false;
       }
     },
-    [scheduleUnlockCheck],
+    [scheduleUnlockCheck, attendreLAccueilEnVol, libererSiPerime, jouerLecteur],
   );
 
   /**
@@ -613,6 +759,8 @@ export function useAppleMusicPlayer({
     }
     const music = musicRef.current;
     if (!music) return false;
+    // La file est celle de la musique d'accueil : on n'y ajoute rien pour le jeu.
+    if (ambianceRef.current || ambianceFileRef.current !== null) return false;
     try {
       // MusicKit JS : ajoute en fin de file sans toucher à la lecture en cours.
       await music.playLater({ songs: [catalogId] });
@@ -666,15 +814,19 @@ export function useAppleMusicPlayer({
     }
     const music = musicRef.current;
     if (!music) return false;
+    // La file est celle de la musique d'accueil : rien de préchargé pour le jeu.
+    if (ambianceRef.current || ambianceFileRef.current !== null) return false;
     try {
       // Même principe côté web : on coupe l'ancien titre avant le saut.
+      libererSiPerime(music);
       try {
         await music.pause();
       } catch {
         /* noop */
       }
       await music.skipToNextItem();
-      if (!music.isPlaying) await music.play();
+      fileJeuRef.current = null;
+      if (!music.isPlaying) await jouerLecteur(music);
       scheduleUnlockCheck();
       return true;
     } catch {
@@ -689,6 +841,10 @@ export function useAppleMusicPlayer({
     }
     const music = musicRef.current;
     if (!music) return;
+    // feat/accueil-apple-sur-le-web — une pause du JEU ne coupe pas la musique
+    // d'accueil (fin de manche, morceau absent…) : seul stopAmbiance l'arrête.
+    if (ambianceRef.current) return;
+    libererSiPerime(music);
     try {
       await music.pause();
     } catch {
@@ -704,8 +860,10 @@ export function useAppleMusicPlayer({
     }
     const music = musicRef.current;
     if (!music || !enabledRef.current) return;
+    // La file contient la playlist d'accueil : « reprendre » la relancerait.
+    if (ambianceFileRef.current !== null) return;
     try {
-      await music.play();
+      await jouerLecteur(music);
     } catch {
       /* noop */
     }
@@ -797,8 +955,31 @@ export function useAppleMusicPlayer({
       return !!musicRef.current;
     }
     try {
+      ambianceJetonRef.current += 1;
+      ambianceRef.current = false;
+      // fix/lecteur-web-retenu — on arrive ici par un clic sur « Démarrer la
+      // lecture » : le morceau n'a pas démarré. Si le lecteur garde son
+      // démarrage en suspens, recharger la file n'aboutirait jamais (mesuré).
+      // On le termine, et si le morceau est déjà dans la file on donne
+      // « play » tout de suite, dans le geste — ce que Safari exige aussi.
+      const coince = demarrageEnSuspens(music) && !music.isPlaying;
+      if (coince) sonRetenuRef.current = true;
+      libererSiPerime(music);
+      if (coince && fileJeuRef.current === catalogId && ambianceFileRef.current === null) {
+        await jouerLecteur(music);
+        setAudioBlocked(false);
+        scheduleUnlockCheck();
+        return true;
+      }
+      await attendreLAccueilEnVol();
+      fileJeuRef.current = null;
       await music.setQueue({ song: catalogId });
-      await music.play();
+      fileJeuRef.current = catalogId;
+      if (ambianceFileRef.current !== null) {
+        ambianceFileRef.current = null;
+        reglerModes(music, false, false);
+      }
+      await jouerLecteur(music);
       setAudioBlocked(false);
       scheduleUnlockCheck();
       return true;
@@ -806,7 +987,90 @@ export function useAppleMusicPlayer({
       console.warn('[Apple] unblockAudio() play rejeté (reste bloqué):', (err as Error).message);
       return false;
     }
-  }, [scheduleUnlockCheck]);
+  }, [scheduleUnlockCheck, attendreLAccueilEnVol, libererSiPerime, jouerLecteur]);
+
+  /**
+   * feat/accueil-apple-sur-le-web — la playlist d'accueil dans le lecteur web.
+   *
+   * Thomas, 29/11 : sur le web la salle entendait encore l'ancienne boucle
+   * alors que l'app joue une playlist Apple. Même lecteur que le jeu, donc
+   * même compte, et aucun passage de relais entre deux sources de son.
+   *
+   * La file n'est chargée qu'une fois : rappelée dans un geste (toucher, clic),
+   * la fonction arrive sur `play()` sans attente, ce que Safari exige pour
+   * laisser sortir le son.
+   */
+  const playAmbiance = useCallback(
+    async (playlistId: string, aleatoire: boolean): Promise<EtatAmbianceWeb> => {
+      if (useNativeRef.current) return 'echec';
+      const music = musicRef.current;
+      if (!music || !enabledRef.current || !music.isAuthorized) return 'echec';
+      const jeton = ++ambianceJetonRef.current;
+      ambianceRef.current = true;
+      // Un essai précédent retenu par le navigateur laisse le lecteur coincé.
+      libererSiPerime(music);
+      try {
+        if (ambianceFileRef.current !== playlistId) {
+          // Un chargement déjà parti (premier essai) : on l'attend, on n'en
+          // lance pas un second.
+          let chargement = ambianceChargementRef.current;
+          if (!chargement) {
+            // Un titre préchargé pour le jeu serait perdu avec l'ancienne file.
+            preparedNextRef.current = null;
+            fileJeuRef.current = null;
+            reglerModes(music, aleatoire, true);
+            chargement = music.setQueue({ playlist: playlistId });
+            ambianceChargementRef.current = chargement;
+          }
+          try {
+            await chargement;
+          } finally {
+            if (ambianceChargementRef.current === chargement) ambianceChargementRef.current = null;
+          }
+          // La file contient bien la playlist, même si un autre ordre est
+          // arrivé entre-temps : on le note avant de lui laisser la place.
+          ambianceFileRef.current = playlistId;
+          if (jeton !== ambianceJetonRef.current) return 'annule';
+        }
+        await jouerLecteur(music);
+      } catch (err: unknown) {
+        if (jeton !== ambianceJetonRef.current) return 'annule';
+        if (ambianceFileRef.current === playlistId) return 'bloque';
+        ambianceRef.current = false;
+        // La file est restée celle du jeu : on lui rend son ordre de lecture.
+        reglerModes(music, false, false);
+        console.warn('[Apple] playlist d accueil refusée :', (err as Error)?.message);
+        return 'echec';
+      }
+      if (jeton !== ambianceJetonRef.current) return 'annule';
+      await new Promise((r) => window.setTimeout(r, 1500));
+      if (jeton !== ambianceJetonRef.current) return 'annule';
+      if (music.isPlaying) return 'joue';
+      // Pas de son : si c'est le navigateur qui le retient, le lecteur est
+      // coincé — on le note pour le libérer au prochain ordre.
+      if (!(await sonPermisSansGeste())) sonRetenuRef.current = true;
+      if (jeton !== ambianceJetonRef.current) return 'annule';
+      return music.isPlaying ? 'joue' : 'bloque';
+    },
+    [libererSiPerime, jouerLecteur],
+  );
+
+  const stopAmbiance = useCallback(async (): Promise<void> => {
+    if (useNativeRef.current) return;
+    const tenaitLeLecteur = ambianceRef.current;
+    ambianceJetonRef.current += 1;
+    ambianceRef.current = false;
+    // Un morceau du jeu a déjà pris la suite : surtout ne pas le mettre en pause.
+    if (!tenaitLeLecteur) return;
+    const music = musicRef.current;
+    if (!music) return;
+    libererSiPerime(music);
+    try {
+      await music.pause();
+    } catch {
+      /* noop */
+    }
+  }, [libererSiPerime]);
 
   // Cleanup du timer de vérification au unmount.
   useEffect(() => {
@@ -858,5 +1122,7 @@ export function useAppleMusicPlayer({
     refusNatif,
     prechauffage,
     unblockAudio,
+    playAmbiance,
+    stopAmbiance,
   };
 }

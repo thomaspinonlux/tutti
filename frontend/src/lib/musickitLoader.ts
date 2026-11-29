@@ -10,6 +10,8 @@ const SDK_SCRIPT_ID = 'apple-musickit-js';
 export interface MusicKitSetQueueOptions {
   song?: string;
   songs?: string[];
+  /** Playlist du catalogue (pl.xxxx) — musique d'accueil sur le web. */
+  playlist?: string;
 }
 export interface MusicKitInstance {
   /** feat/next-track-preload — ajoute des titres en fin de file sans couper la lecture. */
@@ -17,6 +19,10 @@ export interface MusicKitInstance {
   /** feat/next-track-preload — passe à l'entrée suivante de la file (préchargée). */
   skipToNextItem(): Promise<void>;
   isAuthorized: boolean;
+  /** 0 = dans l'ordre, 1 = aléatoire (MusicKit.PlayerShuffleMode). */
+  shuffleMode?: number;
+  /** 0 = pas de boucle, 1 = un titre, 2 = toute la file (MusicKit.PlayerRepeatMode). */
+  repeatMode?: number;
   volume: number;
   currentPlaybackTime: number;
   currentPlaybackDuration: number;
@@ -105,6 +111,51 @@ export function interdireLaDeconnexionChezApple(music: MusicKitInstance): boolea
   } catch {
     return false;
   }
+}
+
+/**
+ * fix/lecteur-web-retenu (29/11) — LE LECTEUR D'APPLE RESTE COINCÉ APRÈS UN SON
+ * RETENU PAR LE NAVIGATEUR.
+ *
+ * Mesuré dans Chrome avec un compte du parc : quand le navigateur refuse de
+ * laisser sortir le son (aucun geste encore fait sur la page), `play()` rend
+ * la main sans rien jouer, mais le lecteur garde un « démarrage en suspens »
+ * (`_deferredPlay`) qui ne se termine jamais. Or `pause()`, `stop()` et donc
+ * `setQueue()` attendent tous la fin de ce démarrage : ils ne répondent plus
+ * jamais. Le bouton « Démarrer la lecture » de la console, qui rechargeait la
+ * file, restait donc sans effet, et aucun morceau suivant ne pouvait partir.
+ *
+ * Ces deux fonctions lisent et terminent ce démarrage en suspens. Champ
+ * interne du lecteur : si Apple le renomme, elles ne font rien (et rendent
+ * faux), la console retrouve alors son comportement d'avant.
+ */
+type JoueurInterne = { _deferredPlay?: unknown; finishPlaybackSequence?: () => unknown };
+function joueurInterne(music: MusicKitInstance): JoueurInterne | null {
+  try {
+    const j = (music as unknown as { _mediaItemPlayback?: { _currentPlayer?: JoueurInterne } })
+      ._mediaItemPlayback?._currentPlayer;
+    return j && typeof j === 'object' ? j : null;
+  } catch {
+    return null;
+  }
+}
+
+/** true = un démarrage de lecture n'est pas terminé dans le lecteur. */
+export function demarrageEnSuspens(music: MusicKitInstance): boolean {
+  const j = joueurInterne(music);
+  return !!j && !!j._deferredPlay;
+}
+
+/** Termine le démarrage en suspens. Rend vrai s'il y en avait un et qu'il est parti. */
+export function terminerLeDemarrageEnSuspens(music: MusicKitInstance): boolean {
+  const j = joueurInterne(music);
+  if (!j || !j._deferredPlay || typeof j.finishPlaybackSequence !== 'function') return false;
+  try {
+    j.finishPlaybackSequence();
+  } catch {
+    return false;
+  }
+  return !j._deferredPlay;
 }
 
 /**
