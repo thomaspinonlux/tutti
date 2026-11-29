@@ -45,6 +45,88 @@ declare global {
   }
 }
 
+/**
+ * fix/ne-jamais-annuler-un-jeton (29/11) — LE LECTEUR NE DOIT JAMAIS DEMANDER
+ * À APPLE D'ANNULER UN JETON.
+ *
+ * `music.unauthorize()` ne vide pas seulement le navigateur : le lecteur
+ * d'Apple appelle `…/webPlayerLogout` avec le jeton courant, et Apple
+ * l'invalide (lu dans musickit.js : unauthorize → storekit.revokeUserToken →
+ * _webPlayerLogout). Le lecteur le fait aussi de lui-même sur certaines
+ * erreurs (renouvellement refusé, boutique illisible).
+ *
+ * Conséquence constatée : la page « Comptes Apple » se déconnectait avant
+ * chaque ajout, donc chaque compte ajouté tuait le jeton du précédent — quatre
+ * jetons du parc sur cinq étaient morts, seul le dernier ajouté vivait. Le
+ * 29/11, trois comptes re-signés ont été refusés par Apple dans la minute.
+ *
+ * Ce garde-fou coupe l'appel de déconnexion côté Apple sur l'instance. Rend
+ * vrai s'il est bien posé. Champ interne du lecteur : on vérifie son effet, et
+ * AUCUN code de Tutti n'appelle plus `unauthorize()`.
+ */
+export function interdireLaDeconnexionChezApple(music: MusicKitInstance): boolean {
+  type Connexion = { _disableLogoutURL?: boolean; logoutURL?: string };
+  const estConnexion = (o: unknown): o is Connexion =>
+    !!o && typeof o === 'object' && '_disableLogoutURL' in (o as object);
+  // Le module de connexion du lecteur n'est pas exposé : on le trouve à sa place
+  // connue, sinon en parcourant l'instance (faible profondeur).
+  const trouver = (racine: unknown): Connexion[] => {
+    const trouves: Connexion[] = [];
+    const vus = new Set<unknown>();
+    const parcourir = (o: unknown, profondeur: number): void => {
+      if (!o || typeof o !== 'object' || vus.has(o) || profondeur > 4) return;
+      vus.add(o);
+      for (const cle of Object.getOwnPropertyNames(o)) {
+        let v: unknown;
+        try {
+          v = (o as Record<string, unknown>)[cle];
+        } catch {
+          continue;
+        }
+        if (estConnexion(v) && !trouves.includes(v)) trouves.push(v);
+        if (v && typeof v === 'object') parcourir(v, profondeur + 1);
+      }
+    };
+    parcourir(racine, 0);
+    return trouves;
+  };
+  try {
+    const connu = (
+      music as unknown as { _services?: { apiManager?: { store?: { storekit?: unknown } } } }
+    )._services?.apiManager?.store?.storekit;
+    const cibles = estConnexion(connu) ? [connu, ...trouver(music)] : trouver(music);
+    if (cibles.length === 0) return false;
+    let pose = true;
+    for (const c of cibles) {
+      c._disableLogoutURL = true;
+      if (c.logoutURL !== undefined) pose = false;
+    }
+    return pose;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Oublie, DANS CE NAVIGATEUR SEULEMENT, le compte Apple resté connecté au
+ * lecteur — sans rien dire à Apple. Sert à présenter la fenêtre de connexion
+ * pour un autre compte. Le jeton déjà enregistré chez nous reste valide.
+ */
+export function oublierLeCompteAppleDuNavigateur(): void {
+  try {
+    const cles: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const cle = window.localStorage.key(i);
+      if (cle && /^music\..*\.(media-user-token|itua|itre|pldfltcid|pltvcid)$/.test(cle)) {
+        cles.push(cle);
+      }
+    }
+    cles.forEach((cle) => window.localStorage.removeItem(cle));
+  } catch {
+    /* stockage indisponible (navigation privée stricte) : rien à oublier */
+  }
+}
+
 /** Charge le script MusicKit une seule fois. Résout quand window.MusicKit est prêt. */
 export async function loadMusicKitSdk(): Promise<MusicKitNamespace> {
   if (typeof window === 'undefined') throw new Error('SSR non supporté');

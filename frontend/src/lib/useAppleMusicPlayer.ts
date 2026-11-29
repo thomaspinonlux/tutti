@@ -17,7 +17,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAppleDeveloperToken } from './appleMusic.js';
-import { loadMusicKitSdk, type MusicKitInstance } from './musickitLoader.js';
+import {
+  interdireLaDeconnexionChezApple,
+  loadMusicKitSdk,
+  type MusicKitInstance,
+} from './musickitLoader.js';
 import { borner } from './borner.js';
 import { supportsNativeAppleMusic } from './platform.js';
 import { nativeMusicKit } from './nativeMusicKit.js';
@@ -185,7 +189,9 @@ export function useAppleMusicPlayer({
   // secours (identique YouTube/Spotify), jamais d'alert().
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [refusNatif, setRefusNatif] = useState<{ id: string; message: string } | null>(null);
-  const [prechauffage, setPrechauffage] = useState<EtatPrechauffage | null>(() => dernierPrechauffage);
+  const [prechauffage, setPrechauffage] = useState<EtatPrechauffage | null>(
+    () => dernierPrechauffage,
+  );
 
   const musicRef = useRef<MusicKitInstance | null>(null);
   // fix/apple-ecouteurs-empiles — retire les écouteurs posés sur l'instance.
@@ -241,6 +247,9 @@ export function useAppleMusicPlayer({
         });
         if (cancelled) return;
         musicRef.current = music;
+        // fix/ne-jamais-annuler-un-jeton — ce lecteur reçoit un jeton du parc :
+        // il ne doit en aucun cas le faire annuler par Apple, même sur erreur.
+        interdireLaDeconnexionChezApple(music);
 
         // TV publique : injecte le Music User Token connu (best-effort — selon
         // la version MusicKit, l'autorisation peut nécessiter authorize()).
@@ -374,7 +383,12 @@ export function useAppleMusicPlayer({
           window.clearTimeout(delai);
           dernierPrechauffage = r;
           setPrechauffage(r);
-          remoteLog('apple', `préchauffage du lecteur Apple — ${r}`, {}, r === 'echec' ? 'error' : 'info');
+          remoteLog(
+            'apple',
+            `préchauffage du lecteur Apple — ${r}`,
+            {},
+            r === 'echec' ? 'error' : 'info',
+          );
         });
       }
       poll = window.setInterval(() => {

@@ -265,6 +265,22 @@ export function ComptesApplePage(): JSX.Element {
                     {c.account_email ?? 'e-mail non renseigné'}
                     {c.occupe_par ? ` · occupé par « ${c.occupe_par.nom} »` : ' · libre'}
                   </p>
+                  {/* fix/jetons-du-parc-controles — ce qu'Apple répond pour ce
+                      compte, contrôlé à l'ouverture de la page. */}
+                  {c.etat_jeton === 'refuse' && (
+                    <p role="alert" className="mt-1 font-mono text-xs text-raspberry">
+                      Refusé par Apple : ce compte ne peut plus jouer. Cliquez « Re-signer » et
+                      connectez-vous avec ce compte.
+                    </p>
+                  )}
+                  {c.etat_jeton === 'valide' && (
+                    <p className="mt-1 font-mono text-xs text-basil-deep">Accepté par Apple</p>
+                  )}
+                  {c.etat_jeton === 'inconnu' && (
+                    <p className="mt-1 font-mono text-xs text-ink-soft">
+                      Apple n&apos;a pas répondu au contrôle : rechargez la page dans un instant.
+                    </p>
+                  )}
                 </div>
                 <Button
                   variant="ghost"

@@ -8,7 +8,12 @@
  */
 
 import { api } from './api.js';
-import { loadMusicKitSdk, type MusicKitInstance } from './musickitLoader.js';
+import {
+  interdireLaDeconnexionChezApple,
+  loadMusicKitSdk,
+  oublierLeCompteAppleDuNavigateur,
+  type MusicKitInstance,
+} from './musickitLoader.js';
 import { borner } from './borner.js';
 import { supportsNativeAppleMusic } from './platform.js';
 import { nativeMusicKit } from './nativeMusicKit.js';
@@ -78,31 +83,41 @@ export function connexionAppleParLeTelephone(): boolean {
 /**
  * Prépare le lecteur Apple du navigateur (jeton développeur, script, réglage).
  * À appeler à l'ouverture de la page, pour que le clic n'ait plus rien à
- * attendre. `deconnecter` : ferme une connexion Apple restée ouverte dans ce
- * navigateur, pour que la prochaine fenêtre demande bien QUEL compte signer.
+ * attendre.
+ *
+ * `nouveauCompte` : repart d'un lecteur qui ne connaît AUCUN compte, pour que
+ * la prochaine fenêtre demande bien quel compte signer. On oublie le compte
+ * dans le navigateur seulement — JAMAIS de `unauthorize()`, qui fait annuler
+ * le jeton par Apple (voir interdireLaDeconnexionChezApple).
  */
-export async function preparerLecteurApple(deconnecter = false): Promise<void> {
+export async function preparerLecteurApple(nouveauCompte = false): Promise<void> {
   if (connexionAppleParLeTelephone()) return;
+  if (nouveauCompte) {
+    oublierLeCompteAppleDuNavigateur();
+    preparation = null;
+    lecteurPret = null;
+  }
   if (!preparation) {
-    preparation = (async () => {
+    const enCours = (async () => {
       const { token } = await getAppleDeveloperToken();
       const MusicKit = await loadMusicKitSdk();
-      return MusicKit.configure({ developerToken: token, app: { name: 'Tutti', build: '1.0.0' } });
+      const music = await MusicKit.configure({
+        developerToken: token,
+        app: { name: 'Tutti', build: '1.0.0' },
+      });
+      interdireLaDeconnexionChezApple(music);
+      return music;
     })();
+    preparation = enCours;
     // Un échec ne doit pas condamner les essais suivants.
-    preparation.catch(() => {
-      preparation = null;
+    enCours.catch(() => {
+      if (preparation === enCours) preparation = null;
     });
   }
-  const music = await preparation;
-  if (deconnecter) {
-    try {
-      await music.unauthorize?.();
-    } catch {
-      /* aucune connexion ouverte : rien à faire */
-    }
-  }
-  lecteurPret = music;
+  const attendue = preparation;
+  const music = await attendue;
+  // Une préparation plus récente a pu être lancée entre-temps : elle seule compte.
+  if (preparation === attendue) lecteurPret = music;
 }
 
 /** Temps laissé pour taper l'identifiant Apple et le code de vérification. */
@@ -113,7 +128,15 @@ const DELAI_FENETRE_APPLE_MS = 180_000;
  * À appeler depuis un CLIC. Si le lecteur est prêt, la fenêtre est demandée
  * dans le clic, avant toute attente.
  */
-async function demanderJetonApple(deconnecterEnsuite: boolean): Promise<string> {
+async function demanderJetonApple(compteSuivant: boolean): Promise<string> {
+  if (compteSuivant && connexionAppleParLeTelephone()) {
+    // Dans l'app, iOS ne connaît qu'UN compte Apple : celui de l'appareil. Le
+    // poser sur une ligne du parc mettrait le même abonnement sur plusieurs
+    // lignes, et deux parties se couperaient le son.
+    throw new Error(
+      "Dans l'app, cette connexion prendrait le compte Apple de cet appareil. Ajoutez ou re-signez un compte du parc depuis un navigateur (Safari ou Chrome), sur tuttiparty.app.",
+    );
+  }
   if (connexionAppleParLeTelephone()) {
     const { token } = await getAppleDeveloperToken();
     const { userToken } = await nativeMusicKit.getUserToken(token);
@@ -123,7 +146,7 @@ async function demanderJetonApple(deconnecterEnsuite: boolean): Promise<string> 
   // PAS d'attente ici quand le lecteur est prêt : c'est ce qui garde la
   // fenêtre « dans le clic ». Sinon (page à peine ouverte) on prépare d'abord,
   // au risque que le navigateur bloque — le message ci-dessous le dira.
-  if (!lecteurPret) await preparerLecteurApple(deconnecterEnsuite);
+  if (!lecteurPret) await preparerLecteurApple(compteSuivant);
   const music = lecteurPret;
   if (!music) throw new Error("Le lecteur Apple Music ne s'est pas chargé. Rechargez la page.");
   let jeton: string;
@@ -138,13 +161,10 @@ async function demanderJetonApple(deconnecterEnsuite: boolean): Promise<string> 
     );
   }
   if (!jeton) throw new Error('Connexion Apple Music annulée.');
-  if (deconnecterEnsuite) {
-    // Prêt pour le compte suivant : la prochaine fenêtre redemandera le compte.
-    try {
-      await music.unauthorize?.();
-    } catch {
-      /* rien à faire */
-    }
+  if (compteSuivant) {
+    // Prêt pour le compte suivant : nouveau lecteur sans compte, sans rien
+    // annuler chez Apple. Le jeton qu'on vient d'obtenir reste valide.
+    await preparerLecteurApple(true).catch(() => undefined);
   }
   return jeton;
 }
@@ -180,6 +200,11 @@ export interface CompteApple {
   created_at: string;
   /** Partie qui occupe ce compte en ce moment, null s'il est libre. */
   occupe_par: { id: string; nom: string } | null;
+  /**
+   * Réponse d'Apple au contrôle du jeton, fait à l'ouverture de la page :
+   * « refuse » = à re-signer. Absent sur un serveur d'avant le 29/11.
+   */
+  etat_jeton?: 'valide' | 'refuse' | 'inconnu';
 }
 
 export interface EtatParc {
@@ -215,6 +240,11 @@ export async function ajouterCompteApple(
       ...(accountEmail ? { account_email: accountEmail } : {}),
     },
   });
+}
+
+/** Comptes du parc qu'Apple refuse : alimente le bandeau du tableau de bord. */
+export async function comptesAppleARessigner(): Promise<{ comptes: string[] }> {
+  return api('/api/comptes-apple/a-resigner');
 }
 
 export async function majCompteApple(

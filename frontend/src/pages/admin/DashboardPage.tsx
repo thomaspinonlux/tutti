@@ -12,6 +12,7 @@
 
 import { ProchainePartie } from '../../components/admin/ProchainePartie.js';
 import { PartieEnCours } from '../../components/admin/PartieEnCours.js';
+import { AlerteComptesApple } from '../../components/admin/AlerteComptesApple.js';
 import { ContactProCard } from '../../components/admin/ContactProCard.js';
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -214,6 +215,9 @@ function DashboardContent({ establishment }: DashboardContentProps): JSX.Element
 
       {/* fix/partie-tuee-en-se-connectant — la partie en cours d'abord. */}
       <PartieEnCours className="mb-6" />
+
+      {/* fix/jetons-du-parc-controles — un compte Apple refusé se dit ici. */}
+      {estProprietaire && <AlerteComptesApple className="mb-6" />}
 
       {/* feat/parcours-client-simplifie — le jour J : un clic, la console. */}
       <ProchainePartie />
