@@ -405,6 +405,9 @@ router.get(
           master_pseudo: masterPseudo,
           current_round: currentRound
             ? {
+                // feat/boitier-vocal (03/12) — le boîtier vocal n'a pas de socket :
+                // il lit ici la manche en cours pour envoyer sa réponse vocale.
+                id: currentRound.id,
                 position: currentRound.position,
                 playlist_name: currentRound.playlist.name,
               }
