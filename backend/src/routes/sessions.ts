@@ -57,6 +57,7 @@ import {
 } from '../lib/gameplayCore.js';
 import { signParticipantToken } from '../lib/participantToken.js';
 import { getCumulativeScores } from '../lib/scores.js';
+import { EquipeErreur, ajouterEquipe, changerEquipe, pointsParJoueur } from '../lib/equipes.js';
 import { classementMancheParEquipe, classementMancheParJoueur } from '../lib/roundResults.js';
 
 const router: Router = Router();
@@ -114,7 +115,9 @@ const createSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   game_type: z.enum(['TRACKS', 'QUIZZ']).default('TRACKS'),
   mode: z.enum(['SOLO', 'TEAMS']).default('SOLO'),
-  teams_config: z.array(teamSchema).max(15).optional(),
+  // feat/equipes-en-cours-de-partie — plus de plafond au nombre d'équipes
+  // (Thomas, 03/12).
+  teams_config: z.array(teamSchema).optional(),
   language: z.enum(['fr', 'en']).default('fr'),
   question_set_id: z.string().uuid().optional(),
   // Mode A vs B. Défaut B (false) = "tout le monde joue", c'est le défaut B2C.
@@ -1005,7 +1008,7 @@ router.get(
 const patchSchema = z.object({
   name: z.string().trim().min(1).max(120).nullable().optional(),
   mode: z.enum(['SOLO', 'TEAMS']).optional(),
-  teams_config: z.array(teamSchema).max(15).nullable().optional(),
+  teams_config: z.array(teamSchema).nullable().optional(),
   language: z.enum(['fr', 'en']).optional(),
   question_set_id: z.string().uuid().nullable().optional(),
 });
@@ -1782,7 +1785,22 @@ router.post(
 
 // ── PARTICIPANTS (host) ───────────────────────────────────────────────────
 
-const movePartSchema = z.object({ team_id: z.string().uuid().nullable() });
+// feat/equipes-en-cours-de-partie (Thomas, 03/12) — changer un joueur
+// d'équipe, avant ou pendant la partie, avec ou sans ses points. La règle des
+// points est dans lib/equipes.ts.
+const movePartSchema = z.object({
+  team_id: z.string().uuid().nullable(),
+  avec_points: z.boolean().optional(),
+});
+
+function repondreErreurEquipe(res: Response, err: unknown, contexte: string): void {
+  if (err instanceof EquipeErreur) {
+    res.status(err.status).json({ error: { code: err.code, message: err.message } });
+    return;
+  }
+  console.error(`[${contexte}] error:`, err);
+  res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Erreur équipes' } });
+}
 
 router.patch(
   '/:id/participants/:pid',
@@ -1800,25 +1818,70 @@ router.patch(
       res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session introuvable' } });
       return;
     }
-    if (parsed.data.team_id) {
-      const teams = (own.teams_config as Array<{ id: string }> | null) ?? [];
-      if (!teams.some((t) => t.id === parsed.data.team_id)) {
-        res.status(400).json({ error: { code: 'INVALID_TEAM', message: 'team_id inconnu' } });
-        return;
-      }
-    }
     try {
-      const participant = await prisma.participant.update({
-        where: { id: req.params.pid, session_id: req.params.id },
-        data: { team_id: parsed.data.team_id },
+      const { participant, bilan } = await changerEquipe({
+        sessionId: own.id,
+        participantId: req.params.pid,
+        equipeId: parsed.data.team_id,
+        avecPoints: parsed.data.avec_points === true,
       });
       broadcastToSession(own.id, 'participant:moved_team', { participant });
-      res.json({ participant });
+      if (bilan) broadcastToSession(own.id, 'scores:invalidated', {});
+      res.json({ participant, bilan });
     } catch (err: unknown) {
-      console.error('[PATCH /sessions/:id/participants/:pid] error:', err);
-      res
-        .status(500)
-        .json({ error: { code: 'INTERNAL_ERROR', message: 'Erreur changement équipe' } });
+      repondreErreurEquipe(res, err, 'PATCH /sessions/:id/participants/:pid');
+    }
+  },
+);
+
+// ── Ajouter une équipe, avant ou pendant la partie (host) ─────────────────
+const ajoutEquipeSchema = z.object({ name: z.string().trim().min(1).max(40) });
+
+router.post(
+  '/:id/teams',
+  requireAuth,
+  requireWorkspace,
+  async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+    const parsed = ajoutEquipeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: { code: 'NOM_INVALIDE', message: 'Le nom de l’équipe fait de 1 à 40 caractères' },
+      });
+      return;
+    }
+    const own = await ensureOwnSession(req.params.id, req.workspaceId!);
+    if (!own) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session introuvable' } });
+      return;
+    }
+    try {
+      const { equipe, equipes } = await ajouterEquipe(own.id, parsed.data.name);
+      broadcastToSession(own.id, 'session:teams', { teams_config: equipes });
+      // Les écrans joueurs relisent leur état sur ce signal : la nouvelle équipe
+      // apparaît au classement, à zéro.
+      broadcastToSession(own.id, 'scores:invalidated', {});
+      res.json({ team: equipe, teams_config: equipes });
+    } catch (err: unknown) {
+      repondreErreurEquipe(res, err, 'POST /sessions/:id/teams');
+    }
+  },
+);
+
+// ── Points de chaque joueur dans chaque équipe (host) ─────────────────────
+router.get(
+  '/:id/points-joueurs',
+  requireAuth,
+  requireWorkspace,
+  async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+    const own = await ensureOwnSession(req.params.id, req.workspaceId!);
+    if (!own) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session introuvable' } });
+      return;
+    }
+    try {
+      res.json({ points: await pointsParJoueur(own.id) });
+    } catch (err: unknown) {
+      repondreErreurEquipe(res, err, 'GET /sessions/:id/points-joueurs');
     }
   },
 );

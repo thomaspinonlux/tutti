@@ -8,8 +8,18 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { CumulativeScore, Participant, ParticipantRole } from '@tutti/shared';
-import { hostAdjustPoints, kickParticipant, setParticipantRole } from '../../lib/sessions.js';
+import type {
+  CumulativeScore,
+  Participant,
+  ParticipantRole,
+  PointsJoueurEquipe,
+} from '@tutti/shared';
+import {
+  getPointsJoueurs,
+  hostAdjustPoints,
+  kickParticipant,
+  setParticipantRole,
+} from '../../lib/sessions.js';
 import { Button, Card } from '../ui/index.js';
 import { RoleSelector } from './RoleSelector.js';
 
@@ -42,6 +52,38 @@ export function PlayersPanel({
   cumulative.forEach((entry) => {
     scoreByPid.set(entry.id, entry.total_points);
   });
+
+  // feat/equipes-en-cours-de-partie (03/12) — en équipes, le cumul est par
+  // équipe : chaque joueur affichait « 0 pts ». On lit donc ce que chacun a
+  // marqué pour son équipe actuelle, et on le relit à chaque point marqué ou
+  // changement d'équipe.
+  const enEquipes =
+    cumulative.length > 0 &&
+    participants.length > 0 &&
+    participants.every((p) => !scoreByPid.has(p.id));
+  const repartition = participants.map((p) => `${p.id}:${p.team_id}`).join('|');
+  const [pointsEquipes, setPointsEquipes] = useState<PointsJoueurEquipe[]>([]);
+  useEffect(() => {
+    if (!enEquipes) {
+      setPointsEquipes([]);
+      return;
+    }
+    let vivant = true;
+    void getPointsJoueurs(sessionId)
+      .then((points) => {
+        if (vivant) setPointsEquipes(points);
+      })
+      .catch(() => undefined);
+    return () => {
+      vivant = false;
+    };
+  }, [sessionId, enEquipes, cumulative, repartition]);
+  if (enEquipes) {
+    for (const p of participants) {
+      const ligne = pointsEquipes.find((l) => l.participant_id === p.id && l.team_id === p.team_id);
+      scoreByPid.set(p.id, ligne?.points ?? 0);
+    }
+  }
 
   const handleAdjust = async (pid: string, delta: number): Promise<void> => {
     setBusy(pid);

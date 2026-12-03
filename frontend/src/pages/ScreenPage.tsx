@@ -396,6 +396,9 @@ export function ScreenPage(): JSX.Element {
       'round:created',
       'round:started',
       'round:ended',
+      // feat/equipes-en-cours-de-partie — équipe ajoutée, joueur changé d'équipe.
+      'session:teams',
+      'participant:moved_team',
       // feat/tv-playlist-selection-sync — re-poll quand l'host change la
       // playlist focused dans le carrousel.
       'screen-state:focus-changed',
@@ -1133,9 +1136,17 @@ function ScreenRoundPodiumView({
       ? (fastest.avg_buzz_ms / 1000).toFixed(2)
       : '—';
   return (
-    <div className="min-h-screen flex flex-col bg-gradient-to-b from-[#0E0D17] to-[#181628] text-white">
+    // fix/podium-tv-qui-ne-defile-pas (03/12) — L'ÉCRAN FAIT LA HAUTEUR DE LA
+    // TV, PAS PLUS. Avec `min-h-screen` la page grandissait avec le classement :
+    // les listes n'avaient jamais « trop » de contenu, donc ne défilaient jamais,
+    // et tout ce qui passait sous le bas de l'écran (à partir de la 11e équipe,
+    // et le classement par joueur) restait invisible — une TV ne se déroule pas.
+    // Mesuré avec 18 équipes : 2 210 px de contenu pour 1 080 px d'écran, aucun
+    // défilement. Hauteur fixe + rangée de grille bornée : les deux listes
+    // défilent toutes seules, comme prévu.
+    <div className="h-screen overflow-hidden flex flex-col bg-gradient-to-b from-[#0E0D17] to-[#181628] text-white">
       <MultiColorBar height="md" />
-      <main className="flex-1 flex flex-col items-center px-8 py-6 overflow-hidden">
+      <main className="flex-1 min-h-0 flex flex-col items-center px-8 py-6 overflow-hidden">
         <p className="font-mono text-xs uppercase tracking-[0.3em] mb-1 text-[#FF3366]">
           {t('screen.roundPodiumEyebrow', { n: roundPosition })}
         </p>
@@ -1143,7 +1154,7 @@ function ScreenRoundPodiumView({
           {t('screen.roundPodiumTitle')}
         </h1>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-6 w-full max-w-6xl flex-1 min-h-0">
+        <div className="grid grid-cols-1 grid-rows-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[3fr_2fr] gap-6 w-full max-w-6xl flex-1 min-h-0">
           {/* Classement COMPLET de la manche — auto-scroll si débordement */}
           <section className="flex flex-col min-h-0">
             <p className="font-mono text-xs uppercase tracking-[0.25em] mb-3 text-[#FF3366]">
@@ -1300,26 +1311,35 @@ function ScreenFinalPodiumView({
   const winnerName = first?.label ?? '';
   const url = `${getShareableOrigin()}/play?session=${joinCode}`;
   return (
-    <div className="min-h-screen flex flex-col bg-gradient-to-b from-[#0E0D17] to-[#181628] text-white">
+    // fix/podium-tv-qui-ne-defile-pas (03/12) — même règle que le podium de
+    // manche : l'écran fait la hauteur de la TV. Depuis que le nombre d'équipes
+    // n'est plus plafonné, la suite du classement (4e et au-delà) peut dépasser :
+    // elle défile toute seule au lieu de pousser le QR code hors de l'écran.
+    <div className="h-screen overflow-hidden flex flex-col bg-gradient-to-b from-[#0E0D17] to-[#181628] text-white">
       <MultiColorBar height="md" />
-      <main className="flex-1 flex flex-col items-center justify-center p-8">
+      <main className="flex-1 min-h-0 flex flex-col items-center justify-center p-8">
         <p className="font-mono text-sm uppercase tracking-[0.3em] mb-3 text-[#FF3366]">
           {t('screen.endedEyebrow')}
         </p>
-        <h1 className="font-display text-7xl lg:text-8xl mb-2 text-center text-white">
+        {/* Écran bas (moins de 900 px de haut) : titre et marges resserrés pour
+            laisser de la place à la suite du classement. Sans effet en 1080p. */}
+        <h1 className="font-display text-7xl lg:text-8xl [@media(max-height:900px)]:text-5xl mb-2 text-center text-white">
           {t('screen.endedTitle')}
         </h1>
         {winnerName && (
-          <p className="font-editorial italic text-3xl mb-8" style={{ color: '#FF3366' }}>
+          <p
+            className="font-editorial italic text-3xl mb-8 [@media(max-height:900px)]:text-2xl [@media(max-height:900px)]:mb-3"
+            style={{ color: '#FF3366' }}
+          >
             {t('screen.endedWinner', { name: winnerName })}
           </p>
         )}
         {finalScores.length > 0 && (
-          <ol className="space-y-3 max-w-2xl w-full mb-8">
+          <ol className="flex min-h-0 flex-col gap-3 max-w-2xl w-full mb-8 [@media(max-height:900px)]:gap-2 [@media(max-height:900px)]:mb-4">
             {[first, second, third].filter(Boolean).map((entry, idx) => (
               <li
                 key={entry!.id}
-                className="flex items-center gap-4 px-5 py-4 rounded-2xl"
+                className="flex shrink-0 items-center gap-4 px-5 py-4 [@media(max-height:900px)]:py-2 rounded-2xl"
                 style={{
                   backgroundColor: idx === 0 ? '#FF33661f' : '#ffffff08',
                   border: `1px solid ${idx === 0 ? '#FF336666' : '#ffffff12'}`,
@@ -1339,24 +1359,26 @@ function ScreenFinalPodiumView({
               </li>
             ))}
             {rest.length > 0 && (
-              <li className="px-5 py-3 rounded-2xl bg-white/[0.04] border border-white/10">
-                <ul className="space-y-1">
-                  {rest.map((entry, idx) => (
-                    <li
-                      key={entry.id}
-                      className="flex items-center gap-3 font-mono text-sm text-[#A5A1B8]"
-                    >
-                      <span className="w-6 text-right">{idx + 4}.</span>
-                      <span className="flex-1 break-words line-clamp-2">{entry.label}</span>
-                      <span className="tabular-nums">{entry.total_points}</span>
-                    </li>
-                  ))}
-                </ul>
+              <li className="flex min-h-[6.5rem] flex-col px-5 py-3 rounded-2xl bg-white/[0.04] border border-white/10">
+                <AutoScrollList className="min-h-0">
+                  <ul className="space-y-1">
+                    {rest.map((entry, idx) => (
+                      <li
+                        key={entry.id}
+                        className="flex items-center gap-3 font-mono text-sm text-[#A5A1B8]"
+                      >
+                        <span className="w-6 text-right">{idx + 4}.</span>
+                        <span className="flex-1 break-words line-clamp-2">{entry.label}</span>
+                        <span className="tabular-nums">{entry.total_points}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </AutoScrollList>
               </li>
             )}
           </ol>
         )}
-        <div className="text-center">
+        <div className="shrink-0 text-center">
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#A5A1B8] mb-2">
             {t('screen.endedRematch')}
           </p>

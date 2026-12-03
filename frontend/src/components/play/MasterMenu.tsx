@@ -21,9 +21,10 @@
 
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { CurrentTrackState, ParticipantRole } from '@tutti/shared';
+import type { CurrentTrackState, Participant, ParticipantRole, Team } from '@tutti/shared';
 import { Button } from '../ui/index.js';
 import { RoleSelector } from '../host/RoleSelector.js';
+import { TeamsView, type GestionEquipes } from '../host/ListesJoueurs.js';
 import { Icone } from '../ui/Icone.js';
 
 export interface MasterProgress {
@@ -83,6 +84,12 @@ export interface MasterMenuProps {
   onKick?: (participantId: string, pseudo: string) => void;
   onSetRole?: (participantId: string, role: ParticipantRole) => void;
   moiId?: string;
+  /**
+   * feat/equipes-en-cours-de-partie (03/12) — partie en équipes : la gestion
+   * des joueurs montre les fiches d'équipe de la console (points de chaque
+   * joueur, changement d'équipe avec ou sans ses points, ajout d'une équipe).
+   */
+  equipes?: { teams: Team[]; participants: Participant[]; gestion: GestionEquipes };
 }
 
 function fmtTime(ms: number): string {
@@ -467,7 +474,29 @@ export function MasterMenu(props: MasterMenuProps): JSX.Element {
               aria-expanded={showScores}
               className="w-full"
             />
-            {showScores && (
+            {showScores && props.equipes && (
+              <div className="mt-2 max-h-[70vh] overflow-y-auto">
+                <TeamsView
+                  teams={props.equipes.teams}
+                  participants={props.equipes.participants}
+                  showMasterToggle={false}
+                  onMove={async () => undefined}
+                  onKick={async (pid) => {
+                    const joueur = props.equipes?.participants.find((p) => p.id === pid);
+                    props.onKick?.(pid, joueur?.pseudo ?? '');
+                  }}
+                  onToggleMaster={async () => undefined}
+                  onSetRole={
+                    props.onSetRole ? async (pid, role) => props.onSetRole?.(pid, role) : undefined
+                  }
+                  gestion={props.equipes.gestion}
+                  onQuickAdjust={props.onQuickAdjust}
+                  sansRetraitPour={props.moiId}
+                  dark
+                />
+              </div>
+            )}
+            {showScores && !props.equipes && (
               <ul className="space-y-2 mt-2 max-h-[60vh] overflow-y-auto">
                 {props.players.map((pl) => (
                   <li

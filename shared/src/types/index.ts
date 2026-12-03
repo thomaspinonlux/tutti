@@ -589,6 +589,32 @@ export interface CumulativeScore {
   total_points: number;
 }
 
+/**
+ * feat/equipes-en-cours-de-partie — points qu'un joueur a marqués POUR une
+ * équipe. Un joueur passé d'une équipe à l'autre sans ses points a une ligne
+ * dans chacune : la somme des lignes d'une équipe vaut toujours son total.
+ */
+export interface PointsJoueurEquipe {
+  participant_id: string;
+  team_id: string;
+  points: number;
+}
+
+/**
+ * feat/equipes-en-cours-de-partie — ce qu'un changement d'équipe « avec ses
+ * points » a fait des points du joueur.
+ *   - transferes : points arrivés dans la nouvelle équipe ;
+ *   - non_cumules : points du joueur écartés parce que la nouvelle équipe avait
+ *     déjà autant ou mieux sur le même morceau ;
+ *   - remplaces : points de la nouvelle équipe écartés parce que le joueur
+ *     avait mieux sur le même morceau.
+ */
+export interface BilanTransfert {
+  transferes: number;
+  non_cumules: number;
+  remplaces: number;
+}
+
 /** feat/multi-animator-roles — rôle d'un participant (voir schema.prisma). */
 export type ParticipantRole = 'PLAYER' | 'ANIMATOR_FULL' | 'ANIMATOR_PLAYING';
 

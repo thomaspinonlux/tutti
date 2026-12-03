@@ -14,6 +14,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { Team } from '@tutti/shared';
+import { COULEURS_EQUIPES } from '@tutti/shared';
 import { getPlaylist } from '../../lib/playlists.js';
 import { createRound, createSession, type FamilleDeJeu } from '../../lib/sessions.js';
 import { PartieEnCours, confirmerNouvellePartie } from '../../components/admin/PartieEnCours.js';
@@ -26,26 +27,11 @@ import {
   Underline,
 } from '../../components/ui/index.js';
 
-// feat/quinze-equipes — 15 équipes maximum (demande de Thomas), 15 couleurs
-// distinctes pour que chaque pastille soit reconnaissable sur la TV.
-const MAX_EQUIPES = 15;
-const TEAM_COLORS = [
-  '#00f0ff', // orange
-  '#00e5a3', // vert
-  '#e11d48', // framboise
-  '#ffe600', // citron
-  '#7928ca', // prune
-  '#e89a64', // pamplemousse
-  '#2f7fc1', // bleu
-  '#1fb5a3', // turquoise
-  '#8b5a2b', // brun
-  '#d94a4a', // rouge
-  '#7b68ee', // violet
-  '#3cb371', // menthe
-  '#ff8fab', // rose
-  '#a0a0a0', // gris
-  '#f5f5dc', // crème
-] as const;
+// feat/equipes-en-cours-de-partie (03/12) — plus de plafond au nombre
+// d'équipes (Thomas). Les couleurs viennent de la liste partagée avec le
+// serveur, qui en attribue aussi quand on ajoute une équipe en cours de partie ;
+// au-delà de la dernière, on reprend au début.
+const TEAM_COLORS = COULEURS_EQUIPES;
 const DEFAULT_TEAM_NAMES = [
   'Pinots',
   'Basilics',
@@ -116,14 +102,12 @@ export function SessionConfigPage(): JSX.Element {
       .catch(() => setPlaylistName(null));
   }, [playlistId]);
 
-  const canAddTeam = teams.length < MAX_EQUIPES;
   const canRemoveTeam = teams.length > 2;
 
   const updateTeam = (id: string, patch: Partial<Team>): void => {
     setTeams((prev) => prev.map((tt) => (tt.id === id ? { ...tt, ...patch } : tt)));
   };
   const addTeam = (): void => {
-    if (!canAddTeam) return;
     setTeams((prev) => [...prev, newTeam(prev.length)]);
   };
   const removeTeam = (id: string): void => {
@@ -330,9 +314,7 @@ export function SessionConfigPage(): JSX.Element {
               <p className="text-xs font-mono uppercase tracking-wider text-ink/70">
                 {t('sessionConfig.teams')}
               </p>
-              <span className="font-mono text-xs text-ink-soft">
-                {teams.length}/{MAX_EQUIPES}
-              </span>
+              <span className="font-mono text-xs text-ink-soft">{teams.length}</span>
             </div>
             <ul className="space-y-2 mb-3">
               {teams.map((team, idx) => (
@@ -365,13 +347,7 @@ export function SessionConfigPage(): JSX.Element {
                 </li>
               ))}
             </ul>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={addTeam}
-              disabled={!canAddTeam}
-            >
+            <Button type="button" variant="ghost" size="sm" onClick={addTeam}>
               + {t('sessionConfig.teamAdd')}
             </Button>
           </Card>

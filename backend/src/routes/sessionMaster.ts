@@ -39,6 +39,7 @@ import { broadcastToSession } from '../socket/index.js';
 import { clearActiveTrack, getActiveTrack, restartActiveTrack } from '../lib/gameState.js';
 import { cancelPhase2Timer } from './gameplayParticipant.js';
 import { getCumulativeScores } from '../lib/scores.js';
+import { EquipeErreur, ajouterEquipe, changerEquipe, pointsParJoueur } from '../lib/equipes.js';
 import {
   advanceToNextOrEndRound,
   buildAndBroadcastTrack,
@@ -1088,6 +1089,83 @@ router.post('/role', async (req: Request<{ id: string }>, res: Response): Promis
       .json({ error: { code: 'INTERNAL_ERROR', message: 'Erreur attribution de rôle' } });
   }
 });
+
+// ═══ Équipes depuis la télécommande (feat/equipes-en-cours-de-partie) ══════
+// Thomas, 03/12 : ajouter une équipe en cours de partie, voir les points de
+// chaque joueur, changer un joueur d'équipe avec ou sans ses points — sur la
+// console ET sur le téléphone de l'animateur. Mêmes fonctions (lib/equipes.ts)
+// et mêmes événements diffusés que les routes console.
+
+function erreurEquipe(res: Response, err: unknown, contexte: string): void {
+  if (err instanceof EquipeErreur) {
+    res.status(err.status).json({ error: { code: err.code, message: err.message } });
+    return;
+  }
+  console.error(`[${contexte}] error:`, err);
+  res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Erreur équipes' } });
+}
+
+const ajoutEquipeMaitreSchema = z.object({
+  token: z.string(),
+  name: z.string().trim().min(1).max(40),
+});
+
+router.post('/teams', async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+  const parsed = ajoutEquipeMaitreSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: { code: 'NOM_INVALIDE', message: 'Le nom de l’équipe fait de 1 à 40 caractères' },
+    });
+    return;
+  }
+  try {
+    const { equipe, equipes } = await ajouterEquipe(req.params.id, parsed.data.name);
+    broadcastToSession(req.params.id, 'session:teams', { teams_config: equipes });
+    broadcastToSession(req.params.id, 'scores:invalidated', {});
+    res.json({ team: equipe, teams_config: equipes });
+  } catch (err: unknown) {
+    erreurEquipe(res, err, 'POST master/teams');
+  }
+});
+
+const changementEquipeMaitreSchema = z.object({
+  token: z.string(),
+  target_participant_id: z.string().uuid(),
+  team_id: z.string().uuid(),
+  avec_points: z.boolean().optional(),
+});
+
+router.post('/move-team', async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+  const parsed = changementEquipeMaitreSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Body invalide' } });
+    return;
+  }
+  try {
+    const { participant, bilan } = await changerEquipe({
+      sessionId: req.params.id,
+      participantId: parsed.data.target_participant_id,
+      equipeId: parsed.data.team_id,
+      avecPoints: parsed.data.avec_points === true,
+    });
+    broadcastToSession(req.params.id, 'participant:moved_team', { participant });
+    if (bilan) broadcastToSession(req.params.id, 'scores:invalidated', {});
+    res.json({ participant, bilan });
+  } catch (err: unknown) {
+    erreurEquipe(res, err, 'POST master/move-team');
+  }
+});
+
+router.post(
+  '/points-joueurs',
+  async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+    try {
+      res.json({ points: await pointsParJoueur(req.params.id) });
+    } catch (err: unknown) {
+      erreurEquipe(res, err, 'POST master/points-joueurs');
+    }
+  },
+);
 
 // ═══ Tutti Quizz — routes manette (feat/quiz-comme-le-blind-test) ══════════
 // Mêmes actions que la console, même logique (lib/quizzPilotage) : le

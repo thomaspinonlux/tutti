@@ -4,6 +4,7 @@
  */
 
 import type {
+  BilanTransfert,
   BuzzResult,
   CumulativeScore,
   CurrentQuestionState,
@@ -13,6 +14,7 @@ import type {
   JoinResponse,
   Participant,
   ParticipantRole,
+  PointsJoueurEquipe,
   PublicSessionView,
   RoundProgramResponse,
   Session,
@@ -281,6 +283,91 @@ export async function moveParticipantTeam(
     { method: 'PATCH', body: { team_id: teamId } },
   );
   return data.participant;
+}
+
+// ─── feat/equipes-en-cours-de-partie (Thomas, 03/12) ────────────────────────
+// Ajouter une équipe pendant la partie, voir les points de chaque joueur dans
+// chaque équipe, changer un joueur d'équipe avec ou sans ses points. Les
+// versions « master » sont celles du téléphone de l'animateur (jeton joueur).
+
+/** Console — change un joueur d'équipe, avec ou sans ses points. */
+export async function changerEquipeJoueur(
+  sessionId: string,
+  participantId: string,
+  teamId: string,
+  avecPoints: boolean,
+): Promise<BilanTransfert | null> {
+  const data = await api<{ participant: Participant; bilan: BilanTransfert | null }>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/participants/${encodeURIComponent(participantId)}`,
+    { method: 'PATCH', body: { team_id: teamId, avec_points: avecPoints } },
+  );
+  return data.bilan;
+}
+
+/** Console — ajoute une équipe (avant ou pendant la partie). */
+export async function ajouterEquipe(sessionId: string, nom: string): Promise<Team[]> {
+  const data = await api<{ team: Team; teams_config: Team[] }>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/teams`,
+    { method: 'POST', body: { name: nom } },
+  );
+  return data.teams_config;
+}
+
+/** Console — points de chaque joueur pour chaque équipe. */
+export async function getPointsJoueurs(sessionId: string): Promise<PointsJoueurEquipe[]> {
+  const data = await api<{ points: PointsJoueurEquipe[] }>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/points-joueurs`,
+  );
+  return data.points;
+}
+
+/** Téléphone de l'animateur — change un joueur d'équipe. */
+export async function masterChangerEquipe(
+  sessionId: string,
+  token: string,
+  participantId: string,
+  teamId: string,
+  avecPoints: boolean,
+): Promise<BilanTransfert | null> {
+  const data = await api<{ participant: Participant; bilan: BilanTransfert | null }>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/master/move-team`,
+    {
+      method: 'POST',
+      body: {
+        token,
+        target_participant_id: participantId,
+        team_id: teamId,
+        avec_points: avecPoints,
+      },
+      anonymous: true,
+    },
+  );
+  return data.bilan;
+}
+
+/** Téléphone de l'animateur — ajoute une équipe. */
+export async function masterAjouterEquipe(
+  sessionId: string,
+  token: string,
+  nom: string,
+): Promise<Team[]> {
+  const data = await api<{ team: Team; teams_config: Team[] }>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/master/teams`,
+    { method: 'POST', body: { token, name: nom }, anonymous: true },
+  );
+  return data.teams_config;
+}
+
+/** Téléphone de l'animateur — points de chaque joueur pour chaque équipe. */
+export async function masterPointsJoueurs(
+  sessionId: string,
+  token: string,
+): Promise<PointsJoueurEquipe[]> {
+  const data = await api<{ points: PointsJoueurEquipe[] }>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/master/points-joueurs`,
+    { method: 'POST', body: { token }, anonymous: true },
+  );
+  return data.points;
 }
 
 export async function kickParticipant(sessionId: string, participantId: string): Promise<void> {

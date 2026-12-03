@@ -29,6 +29,7 @@ import type {
   Participant,
   ParticipantRole,
   Playlist,
+  PointsJoueurEquipe,
   Session,
   SessionRoundWithPlaylist,
   SessionWithParticipants,
@@ -36,10 +37,13 @@ import type {
 } from '@tutti/shared';
 import { DEFAULT_SESSION_SIZE, isAnimatorRole } from '@tutti/shared';
 import {
+  ajouterEquipe,
+  changerEquipeJoueur,
   createRound,
   endRound,
   endSession,
   setPiloteAuto,
+  getPointsJoueurs,
   getPublicSession,
   getSession,
   giveAnswer,
@@ -57,6 +61,7 @@ import {
   toggleParticipantMaster,
   hidePodium,
 } from '../lib/sessions.js';
+import { ApiError } from '../lib/api.js';
 import {
   abandonSession,
   postQrOverlay,
@@ -133,7 +138,11 @@ import { RoundProgramPanel } from '../components/host/RoundProgramPanel.js';
 // technique qui ne les concerne pas.
 import { SafariMediaBanner } from '../components/admin/SafariMediaBanner.js';
 import { PlayersPanel } from '../components/host/PlayersPanel.js';
-import { ParticipantsList, TeamsView } from '../components/host/ListesJoueurs.js';
+import {
+  ParticipantsList,
+  TeamsView,
+  type GestionEquipes,
+} from '../components/host/ListesJoueurs.js';
 import { PlayerControls } from '../components/host/PlayerControls.js';
 import { SeekBar } from '../components/host/SeekBar.js';
 import { MainScreenView } from './screen/MainScreenView.js';
@@ -268,6 +277,79 @@ function HostPageInner(): JSX.Element {
    */
   const [appleBloque, setAppleBloque] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
+
+  // ── feat/equipes-en-cours-de-partie (Thomas, 03/12) ──────────────────────
+  // Pendant une partie en équipes : ajouter une équipe et la nommer, voir les
+  // points de chaque joueur dans chaque équipe, changer un joueur d'équipe
+  // avec ou sans ses points. Les fiches d'équipe (accueil, fenêtre « Gestion
+  // des joueurs », quiz) reçoivent toutes le même objet `gestionEquipes`.
+  const [pointsJoueurs, setPointsJoueurs] = useState<PointsJoueurEquipe[]>([]);
+  const idPartie = session?.id ?? null;
+  const enEquipes = session?.mode === 'TEAMS';
+  // Qui est dans quelle équipe : un changement d'équipe fait relire les points.
+  const repartition = (session?.participants ?? []).map((p) => `${p.id}:${p.team_id}`).join('|');
+  useEffect(() => {
+    if (!idPartie || !enEquipes) {
+      setPointsJoueurs([]);
+      return;
+    }
+    let vivant = true;
+    void getPointsJoueurs(idPartie)
+      .then((points) => {
+        if (vivant) setPointsJoueurs(points);
+      })
+      .catch((err: unknown) => console.warn('[Équipes] points par joueur non lus :', err));
+    return () => {
+      vivant = false;
+    };
+    // `cumulative` change à chaque point marqué ou corrigé : on relit alors.
+  }, [idPartie, enEquipes, cumulative, repartition]);
+  const sessionPourEquipes = useRef(session);
+  sessionPourEquipes.current = session;
+  const gestionEquipes = useMemo<GestionEquipes | undefined>(() => {
+    if (!idPartie || !enEquipes) return undefined;
+    const nomDe = (pid: string): string =>
+      sessionPourEquipes.current?.participants.find((p) => p.id === pid)?.pseudo ?? '';
+    const equipeDe = (tid: string): string =>
+      ((sessionPourEquipes.current?.teams_config as Team[] | null) ?? []).find((e) => e.id === tid)
+        ?.name ?? '';
+    return {
+      points: pointsJoueurs,
+      ajouterEquipe: async (nom) => {
+        try {
+          const equipes = await ajouterEquipe(idPartie, nom);
+          setSession((prev) => (prev ? { ...prev, teams_config: equipes } : prev));
+          return null;
+        } catch (err: unknown) {
+          console.error('[Équipes] ajout en échec :', err);
+          // Le serveur dit pourquoi (nom déjà pris, partie terminée…).
+          return err instanceof ApiError && err.status < 500
+            ? err.message
+            : t('host.equipeAjoutEchec');
+        }
+      },
+      deplacer: async (pid, tid, avecPoints) => {
+        try {
+          const bilan = await changerEquipeJoueur(idPartie, pid, tid, avecPoints);
+          const qui = { pseudo: nomDe(pid), equipe: equipeDe(tid) };
+          // Sans ses points : la fiche change d'équipe sous les yeux, rien à ajouter.
+          if (!bilan) return;
+          const morceaux = [t('host.equipeBilan', { ...qui, transferes: bilan.transferes })];
+          if (bilan.non_cumules > 0) {
+            morceaux.push(t('host.equipeBilanNonCumules', { points: bilan.non_cumules }));
+          }
+          if (bilan.remplaces > 0) {
+            morceaux.push(t('host.equipeBilanRemplaces', { points: bilan.remplaces }));
+          }
+          pushToast(setToasts, morceaux.join(' · '), 'basil');
+        } catch (err: unknown) {
+          console.error('[Équipes] changement en échec :', err);
+          pushToast(setToasts, t('host.equipeDeplacementEchec'), 'raspberry');
+        }
+      },
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idPartie, enEquipes, pointsJoueurs]);
   const [busy, setBusy] = useState(false);
   /** feat/pilote-automatique — `busy` lisible depuis un minuteur sans re-rendu. */
   const busyRef = useRef(false);
@@ -408,6 +490,11 @@ function HostPageInner(): JSX.Element {
                 }
               : s,
           );
+        });
+        // feat/equipes-en-cours-de-partie — une équipe ajoutée (ici, sur une
+        // autre console ou depuis le téléphone de l'animateur).
+        socket.on('session:teams', ({ teams_config }: { teams_config: Team[] }) => {
+          setSession((s) => (s ? { ...s, teams_config } : s));
         });
         socket.on('participant:kicked', ({ participant }: { participant: Participant }) => {
           setSession((s) =>
@@ -2880,6 +2967,7 @@ function HostPageInner(): JSX.Element {
               onKick={surExclure}
               onToggleMaster={handleToggleMaster}
               onSetRole={handleSetRole}
+              gestion={gestionEquipes}
               dark
             />
           ) : (
@@ -3344,6 +3432,7 @@ function HostPageInner(): JSX.Element {
                       onKick={surExclure}
                       onToggleMaster={handleToggleMaster}
                       onSetRole={handleSetRole}
+                      gestion={gestionEquipes}
                       dark
                     />
                   ) : (
@@ -3468,6 +3557,7 @@ function HostPageInner(): JSX.Element {
                   }}
                   onToggleMaster={handleToggleMaster}
                   onSetRole={handleSetRole}
+                  gestion={gestionEquipes}
                 />
               </>
             )}
@@ -3862,6 +3952,7 @@ function WaitingPhase({
   onKick,
   onToggleMaster,
   onSetRole,
+  gestion,
 }: {
   shortCode: string;
   playUrl: string;
@@ -3877,6 +3968,8 @@ function WaitingPhase({
   onKick: (participantId: string) => Promise<void>;
   onToggleMaster: (participantId: string) => Promise<void>;
   onSetRole: (participantId: string, role: ParticipantRole) => Promise<void>;
+  /** feat/equipes-en-cours-de-partie — points par joueur, ajout, transfert. */
+  gestion?: GestionEquipes;
 }): JSX.Element {
   const { t } = useTranslation();
   // F2 (feat/playlist-search-and-host-improvements) — autoriser démarrage
@@ -3967,6 +4060,7 @@ function WaitingPhase({
               onKick={onKick}
               onToggleMaster={onToggleMaster}
               onSetRole={onSetRole}
+              gestion={gestion}
               dark
             />
           ) : (

@@ -22,6 +22,7 @@ import type {
   JoinResponse,
   Participant,
   ParticipantRole,
+  PointsJoueurEquipe,
   PublicSessionView,
   SessionRoundWithPlaylist,
   SessionWithParticipants,
@@ -32,7 +33,10 @@ import {
   joinSession,
   quitterSalleAttente,
   masterAdjustPoints,
+  masterAjouterEquipe,
+  masterChangerEquipe,
   masterKick,
+  masterPointsJoueurs,
   masterSetRole,
   masterEndRound,
   masterEndSession,
@@ -65,6 +69,7 @@ import {
 import { useWebSpeech } from '../lib/useWebSpeech.js';
 import { useMicStream } from '../lib/useMicStream.js';
 import { ApiError } from '../lib/api.js';
+import type { GestionEquipes } from '../components/host/ListesJoueurs.js';
 import {
   postVoiceMatchText,
   postVoiceTranscribeDeepgram,
@@ -286,6 +291,14 @@ export function PlayPage(): JSX.Element {
     () => (view?.teams_config as Team[] | null) ?? [],
     [view?.teams_config],
   );
+  // feat/equipes-en-cours-de-partie (03/12) — l'animateur peut me changer
+  // d'équipe pendant la partie. `identity` n'est pas touché (le modifier
+  // relancerait la connexion) : la nouvelle équipe est gardée à part, et
+  // enregistrée pour un rechargement de la page.
+  const [equipeMaj, setEquipeMaj] = useState<string | null | undefined>(undefined);
+  const monEquipeId = equipeMaj !== undefined ? equipeMaj : (identity?.teamId ?? null);
+  // Téléphone de l'animateur : points de chaque joueur dans chaque équipe.
+  const [pointsJoueurs, setPointsJoueurs] = useState<PointsJoueurEquipe[]>([]);
 
   // Wake Lock pendant la lecture
   useWakeLock(step === 'playing');
@@ -400,6 +413,16 @@ export function PlayPage(): JSX.Element {
           if (resp.session) {
             setParticipantsCount(resp.session.participants.length);
             setParticipantsList(resp.session.participants);
+            // Changé d'équipe pendant une coupure : on se recale sur le serveur.
+            const moi = resp.session.participants.find((p) => p.id === identity.participantId);
+            if (moi && (moi.team_id ?? null) !== (identity.teamId ?? null)) {
+              setEquipeMaj(moi.team_id ?? null);
+              saveParticipantContext(shortCode, { ...identity, teamId: moi.team_id ?? null });
+            }
+            if (Array.isArray(resp.session.teams_config)) {
+              const equipes = resp.session.teams_config as Team[];
+              setView((prev) => (prev ? { ...prev, teams_config: equipes } : prev));
+            }
             const playing = resp.session.rounds.find((r) => r.status === 'PLAYING');
             setCurrentRound(playing ?? null);
             // Récupère mon flag is_master courant (mode B) + état pause
@@ -461,6 +484,20 @@ export function PlayPage(): JSX.Element {
     sock.on('participant:joined', ({ participant }: { participant: Participant }) => {
       setParticipantsCount((c) => c + 1);
       setParticipantsList((prev) => [...prev, participant]);
+    });
+    // feat/equipes-en-cours-de-partie — un joueur change d'équipe, une équipe
+    // est ajoutée : tous les téléphones suivent.
+    sock.on('participant:moved_team', ({ participant }: { participant: Participant }) => {
+      setParticipantsList((prev) =>
+        prev.map((p) => (p.id === participant.id ? { ...p, team_id: participant.team_id } : p)),
+      );
+      if (participant.id === identity.participantId) {
+        setEquipeMaj(participant.team_id ?? null);
+        saveParticipantContext(shortCode, { ...identity, teamId: participant.team_id ?? null });
+      }
+    });
+    sock.on('session:teams', ({ teams_config }: { teams_config: Team[] }) => {
+      setView((prev) => (prev ? { ...prev, teams_config } : prev));
     });
     sock.on('participant:kicked', ({ participant }: { participant: Participant }) => {
       if (participant.id === identity.participantId) {
@@ -819,6 +856,29 @@ export function PlayPage(): JSX.Element {
     setError(null);
     setStep('quitte');
   };
+  // feat/equipes-en-cours-de-partie (03/12) — sur l'écran « Choisis ton
+  // équipe », le joueur n'est pas encore relié à la partie : il ne reçoit pas
+  // l'annonce d'une équipe ajoutée. On relit donc la liste à l'ouverture de
+  // l'écran, puis toutes les 4 secondes tant qu'il y reste.
+  useEffect(() => {
+    if (step !== 'team' || !shortCode) return;
+    let vivant = true;
+    const relire = (): void => {
+      void getPublicSession(shortCode)
+        .then((v) => {
+          if (!vivant) return;
+          setView((prev) => (prev ? { ...prev, teams_config: v.teams_config } : prev));
+        })
+        .catch(() => undefined);
+    };
+    relire();
+    const minuteur = window.setInterval(relire, 4000);
+    return () => {
+      vivant = false;
+      window.clearInterval(minuteur);
+    };
+  }, [step, shortCode]);
+
   /** « Revenir dans la partie » : on relit l'état de la partie, elle a pu finir. */
   const handleRevenir = (): void => {
     void getPublicSession(shortCode)
@@ -1091,6 +1151,73 @@ export function PlayPage(): JSX.Element {
       setBusy(false);
     }
   };
+  // feat/equipes-en-cours-de-partie (Thomas, 03/12) — sur le téléphone de
+  // l'animateur comme sur la console : points de chaque joueur par équipe,
+  // ajout d'une équipe, changement d'équipe avec ou sans les points.
+  const enEquipes = view?.mode === 'TEAMS';
+  const repartition = participantsList.map((p) => `${p.id}:${p.team_id}`).join('|');
+  useEffect(() => {
+    if (!identity || !isMaster || !enEquipes) {
+      setPointsJoueurs([]);
+      return;
+    }
+    let vivant = true;
+    void masterPointsJoueurs(identity.sessionId, identity.token)
+      .then((points) => {
+        if (vivant) setPointsJoueurs(points);
+      })
+      .catch((err: unknown) => console.warn('[Télécommande] points par joueur non lus :', err));
+    return () => {
+      vivant = false;
+    };
+    // `cumulative` change à chaque point marqué ou corrigé : on relit alors.
+  }, [identity, isMaster, enEquipes, cumulative, repartition]);
+  const gestionEquipes: GestionEquipes | undefined =
+    identity && isMaster && enEquipes
+      ? {
+          points: pointsJoueurs,
+          ajouterEquipe: async (nom) => {
+            try {
+              const equipes = await masterAjouterEquipe(identity.sessionId, identity.token, nom);
+              setView((prev) => (prev ? { ...prev, teams_config: equipes } : prev));
+              return null;
+            } catch (err: unknown) {
+              console.error('[Télécommande] ajout d équipe en échec :', err);
+              return err instanceof ApiError && err.status < 500
+                ? err.message
+                : t('host.equipeAjoutEchec');
+            }
+          },
+          deplacer: async (pid, tid, avecPoints) => {
+            try {
+              const bilan = await masterChangerEquipe(
+                identity.sessionId,
+                identity.token,
+                pid,
+                tid,
+                avecPoints,
+              );
+              if (!bilan) return;
+              const qui = {
+                pseudo: participantsList.find((p) => p.id === pid)?.pseudo ?? '',
+                equipe: teams.find((e) => e.id === tid)?.name ?? '',
+              };
+              const morceaux = [t('host.equipeBilan', { ...qui, transferes: bilan.transferes })];
+              if (bilan.non_cumules > 0) {
+                morceaux.push(t('host.equipeBilanNonCumules', { points: bilan.non_cumules }));
+              }
+              if (bilan.remplaces > 0) {
+                morceaux.push(t('host.equipeBilanRemplaces', { points: bilan.remplaces }));
+              }
+              pushToast(setToasts, morceaux.join(' · '), 'basil');
+            } catch (err: unknown) {
+              console.error('[Télécommande] changement d équipe en échec :', err);
+              setError(t('host.equipeDeplacementEchec'));
+            }
+          },
+        }
+      : undefined;
+
   const handleMasterSetRole = async (pid: string, role: ParticipantRole): Promise<void> => {
     if (!identity || busy) return;
     setBusy(true);
@@ -1400,9 +1527,9 @@ export function PlayPage(): JSX.Element {
                 <h2 className="mb-2 font-display text-2xl leading-tight text-white">
                   {identity.pseudo}
                 </h2>
-                {identity.teamId && (
+                {monEquipeId && (
                   <span className="mb-4 inline-block rounded-full border border-white/15 bg-white/[0.06] px-3 py-1 font-mono text-[11px] uppercase tracking-[0.2em] text-white/70">
-                    {teams.find((t2) => t2.id === identity.teamId)?.name}
+                    {teams.find((t2) => t2.id === monEquipeId)?.name}
                   </span>
                 )}
                 <p className="mt-4 font-editorial italic text-white/60">
@@ -1510,8 +1637,8 @@ export function PlayPage(): JSX.Element {
                 phase2StartedAt={phase2StartedAt}
                 busy={busy}
                 setBusy={setBusy}
-                teamName={teams.find((t2) => t2.id === identity.teamId)?.name ?? null}
-                teamColor={teams.find((t2) => t2.id === identity.teamId)?.color ?? null}
+                teamName={teams.find((t2) => t2.id === monEquipeId)?.name ?? null}
+                teamColor={teams.find((t2) => t2.id === monEquipeId)?.color ?? null}
                 myRank={cumulative.findIndex((c) => c.id === identity.participantId) + 1 || null}
                 cumulative={cumulative}
                 totalParticipants={participantsCount}
@@ -1572,6 +1699,15 @@ export function PlayPage(): JSX.Element {
                     moiId={identity.participantId}
                     onKick={(pid, pseudo) => void handleMasterKick(pid, pseudo)}
                     onSetRole={(pid, role) => void handleMasterSetRole(pid, role)}
+                    equipes={
+                      gestionEquipes
+                        ? {
+                            teams,
+                            participants: participantsList.filter((p) => !p.is_kicked),
+                            gestion: gestionEquipes,
+                          }
+                        : undefined
+                    }
                   />
                 </div>
               )}
