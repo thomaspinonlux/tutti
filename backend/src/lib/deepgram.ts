@@ -188,9 +188,15 @@ const DELAI_JETON_MS = 4_000;
  *
  * AUCUN mot-clé (keyterm) : l'adresse part chez le joueur, y mettre le titre
  * ou l'artiste du morceau en cours reviendrait à lui donner la réponse.
+ *
+ * Langue : LE MÊME RÉGLAGE QUE L'ENVOI DU FICHIER (« multi » par défaut, FR et
+ * EN mêlés). En « fr » seul, les titres anglais risquaient d'être moins bien
+ * reconnus qu'avec l'ancienne voie (Thomas, 06/12).
  */
-export const ECOUTE_DIRECTE_URL =
-  'wss://api.deepgram.com/v1/listen?model=nova-3&language=fr&smart_format=true&punctuate=true&interim_results=true&encoding=linear16&sample_rate=16000&channels=1';
+export function urlEcouteDirecte(): string {
+  const langue = process.env.DEEPGRAM_LANGUAGE ?? 'multi';
+  return `wss://api.deepgram.com/v1/listen?model=nova-3&language=${encodeURIComponent(langue)}&smart_format=true&punctuate=true&interim_results=true&encoding=linear16&sample_rate=16000&channels=1`;
+}
 
 export type EcouteDirecte =
   | { ok: true; url: string; jeton: string; expireDansS: number }
@@ -226,7 +232,7 @@ export async function ouvrirEcouteDirecte(): Promise<EcouteDirecte> {
     }
     return {
       ok: true,
-      url: ECOUTE_DIRECTE_URL,
+      url: urlEcouteDirecte(),
       jeton: j.access_token,
       expireDansS: typeof j.expires_in === 'number' ? j.expires_in : ECOUTE_JETON_S,
     };
