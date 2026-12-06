@@ -165,3 +165,82 @@ export async function transcribeWithDeepgram(
 
   return { text, confidence };
 }
+
+// ── Écoute en direct (06/12) ─────────────────────────────────────────────
+//
+// Jusqu'ici l'appareil envoyait son enregistrement APRÈS le relâchement, puis
+// le serveur le faisait transcrire. En direct, l'appareil ouvre une ligne vers
+// Deepgram dès l'appui et lui envoie le son au fil de la parole : au
+// relâchement, le texte est déjà là.
+//
+// LA CLÉ NE QUITTE JAMAIS LE SERVEUR. L'appareil reçoit un jeton TEMPORAIRE
+// (deux minutes) qui ne sert qu'à écouter. Si Deepgram refuse d'en émettre un
+// (clé sans le rôle « Member » → 403), l'appelant le dit et l'appareil garde
+// l'ancienne voie : le fichier envoyé au relâchement.
+
+/** Durée de vie du jeton : une réponse et sa marge, pas davantage. */
+export const ECOUTE_JETON_S = 120;
+const DEEPGRAM_GRANT_URL = 'https://api.deepgram.com/v1/auth/grant';
+const DELAI_JETON_MS = 4_000;
+
+/**
+ * Adresse de l'écoute en direct : son brut 16 kHz mono 16 bits.
+ *
+ * AUCUN mot-clé (keyterm) : l'adresse part chez le joueur, y mettre le titre
+ * ou l'artiste du morceau en cours reviendrait à lui donner la réponse.
+ */
+export const ECOUTE_DIRECTE_URL =
+  'wss://api.deepgram.com/v1/listen?model=nova-3&language=fr&smart_format=true&punctuate=true&interim_results=true&encoding=linear16&sample_rate=16000&channels=1';
+
+export type EcouteDirecte =
+  | { ok: true; url: string; jeton: string; expireDansS: number }
+  | { ok: false; raison: 'SANS_CLE' | 'CLE_REFUSEE' | 'INDISPONIBLE'; statut?: number };
+
+/** Demande à Deepgram un jeton temporaire pour une écoute en direct. */
+export async function ouvrirEcouteDirecte(): Promise<EcouteDirecte> {
+  const apiKey = process.env.DEEPGRAM_API_KEY;
+  if (!apiKey) return { ok: false, raison: 'SANS_CLE' };
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), DELAI_JETON_MS);
+  try {
+    const res = await fetch(DEEPGRAM_GRANT_URL, {
+      method: 'POST',
+      headers: { Authorization: `Token ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ttl_seconds: ECOUTE_JETON_S }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      // 401 / 403 : la clé n'a pas le droit d'émettre un jeton (rôle « Member »
+      // au minimum). On le dit en clair dans le journal, sans rien du corps.
+      const refusee = res.status === 401 || res.status === 403;
+      console.error(
+        `[Deepgram] jeton d'écoute refusé | statut=${res.status}${refusee ? ' | la clé doit avoir le rôle « Member » au minimum' : ''}`,
+      );
+      return { ok: false, raison: refusee ? 'CLE_REFUSEE' : 'INDISPONIBLE', statut: res.status };
+    }
+    const j = (await res.json()) as { access_token?: unknown; expires_in?: unknown };
+    if (typeof j.access_token !== 'string' || !j.access_token) {
+      console.error("[Deepgram] jeton d'écoute absent de la réponse");
+      return { ok: false, raison: 'INDISPONIBLE' };
+    }
+    return {
+      ok: true,
+      url: ECOUTE_DIRECTE_URL,
+      jeton: j.access_token,
+      expireDansS: typeof j.expires_in === 'number' ? j.expires_in : ECOUTE_JETON_S,
+    };
+  } catch (err) {
+    console.error(
+      "[Deepgram] jeton d'écoute impossible :",
+      (err as { name?: string })?.name === 'AbortError'
+        ? `délai dépassé (${DELAI_JETON_MS} ms)`
+        : err instanceof Error
+          ? err.message
+          : err,
+    );
+    return { ok: false, raison: 'INDISPONIBLE' };
+  } finally {
+    clearTimeout(timeout);
+  }
+}

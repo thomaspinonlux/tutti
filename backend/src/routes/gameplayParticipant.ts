@@ -3,6 +3,8 @@
  *
  *   POST /buzz          : ouvre une fenêtre micro pour le joueur (multi-buzz parallèle)
  *   POST /voice-answer  : upload audio, transcript Whisper, fuzzy match, score dégressif
+ *   POST /voice-live-token : jeton Deepgram temporaire + adresse d'écoute en direct
+ *   POST /voice-live-text  : texte déjà transcrit, noté comme /voice-transcribe-deepgram
  *
  * Auth : token participant dans le body (cohérent avec l'ancienne API). Pas
  * de Supabase auth (le joueur n'a pas de compte admin).
@@ -30,7 +32,7 @@ import {
 } from '../lib/gameState.js';
 import { computeAnswerScore } from '../lib/gameScoring.js';
 import { transcribeAudio, WhisperError } from '../lib/whisper.js';
-import { transcribeWithDeepgram, DeepgramError } from '../lib/deepgram.js';
+import { transcribeWithDeepgram, DeepgramError, ouvrirEcouteDirecte } from '../lib/deepgram.js';
 import {
   transcribeWithAssemblyAI,
   AssemblyAIError,
@@ -1619,6 +1621,202 @@ router.post(
       // fix/panne-invisible — le joueur doit savoir si c'est SA réponse qui
       // n'allait pas, ou si la reconnaissance était en panne.
       reason: transcriptionIndisponible ? 'RECONNAISSANCE_INDISPONIBLE' : result.reason,
+    });
+  },
+);
+
+// ── Écoute en direct (06/12) — le texte arrive PENDANT que le joueur parle ─
+//
+// L'ancienne voie reste entière (/voice-transcribe-deepgram : le fichier part
+// après le relâchement, puis il est transcrit). Ces deux routes s'y AJOUTENT :
+//
+//   POST /voice-live-token : rend un jeton Deepgram temporaire et l'adresse
+//                            d'écoute. L'appareil ouvre la ligne dès l'appui.
+//   POST /voice-live-text  : reçoit le texte déjà transcrit et le note comme
+//                            /voice-transcribe-deepgram. Même réponse JSON.
+//
+// Si le jeton est refusé, ou si le texte n'arrive pas à temps, l'appareil
+// envoie son enregistrement par l'ancienne route : rien ne change pour lui.
+
+/**
+ * Garde-fou : un jeton donne deux minutes d'accès direct à Deepgram, aux frais
+ * du compte. Un appareil en demande un par appui ; au-delà de 30 par minute
+ * pour un même joueur, ce n'est plus un joueur qui appuie.
+ */
+const JETONS_PAR_MINUTE = 30;
+const jetonsDemandes = new Map<string, number[]>();
+
+function tropDeJetons(participantId: string): boolean {
+  const maintenant = Date.now();
+  const recents = (jetonsDemandes.get(participantId) ?? []).filter((t) => maintenant - t < 60_000);
+  if (recents.length >= JETONS_PAR_MINUTE) {
+    jetonsDemandes.set(participantId, recents);
+    return true;
+  }
+  recents.push(maintenant);
+  jetonsDemandes.set(participantId, recents);
+  // Ménage : la table ne grossit pas au fil des soirées.
+  if (jetonsDemandes.size > 2_000) {
+    for (const [id, dates] of jetonsDemandes) {
+      if (dates.every((t) => maintenant - t >= 60_000)) jetonsDemandes.delete(id);
+    }
+  }
+  return false;
+}
+
+const liveTokenSchema = z.object({ token: z.string().min(1) });
+
+router.post(
+  '/voice-live-token',
+  async (req: Request<{ id: string; roundId: string }>, res: Response): Promise<void> => {
+    const parsed = liveTokenSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'token requis' } });
+      return;
+    }
+
+    const auth = verifyParticipantOrFail(req, res, parsed.data.token);
+    if (!auth) return;
+
+    const participant = await prisma.participant.findUnique({
+      where: { id: auth.participantId },
+      select: {
+        id: true,
+        is_kicked: true,
+        session_id: true,
+        role: true,
+        session: { select: { status: true } },
+      },
+    });
+    if (!participant || participant.is_kicked || participant.session_id !== req.params.id) {
+      res
+        .status(403)
+        .json({ error: { code: 'PARTICIPANT_INVALID', message: 'Participant invalide' } });
+      return;
+    }
+    if (participant.role === 'ANIMATOR_FULL') {
+      res.status(403).json({
+        error: { code: 'ANIMATEUR_SEUL', message: 'Tu es animateur seul : tu ne réponds pas' },
+      });
+      return;
+    }
+    if (participant.session.status === 'ENDED') {
+      res.status(409).json({ error: { code: 'SESSION_TERMINEE', message: 'Partie terminée' } });
+      return;
+    }
+    if (tropDeJetons(participant.id)) {
+      res
+        .status(429)
+        .json({ error: { code: 'TROP_DE_DEMANDES', message: 'Trop de demandes de jeton' } });
+      return;
+    }
+
+    const ecoute = await ouvrirEcouteDirecte();
+    if (!ecoute.ok) {
+      // L'appareil garde l'ancienne voie : il envoie son enregistrement.
+      res.status(503).json({
+        error: {
+          code: `ECOUTE_${ecoute.raison}`,
+          message:
+            'Écoute en direct indisponible : envoyer le fichier par /voice-transcribe-deepgram',
+        },
+      });
+      return;
+    }
+
+    res.json({
+      access_token: ecoute.jeton,
+      expires_in: ecoute.expireDansS,
+      url: ecoute.url,
+    });
+  },
+);
+
+const liveTextSchema = z.object({
+  token: z.string().min(1),
+  // Vide accepté : le joueur a appuyé sans rien dire (réponse « AUCUNE_PAROLE »).
+  transcript: z.string().max(2000),
+});
+
+router.post(
+  '/voice-live-text',
+  async (req: Request<{ id: string; roundId: string }>, res: Response): Promise<void> => {
+    const parsed = liveTextSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res
+        .status(400)
+        .json({ error: { code: 'VALIDATION_ERROR', message: 'token + transcript requis' } });
+      return;
+    }
+    const { token } = parsed.data;
+    const transcript = parsed.data.transcript.trim();
+
+    const auth = verifyParticipantOrFail(req, res, token);
+    if (!auth) return;
+
+    const participant = await prisma.participant.findUnique({
+      where: { id: auth.participantId },
+      select: {
+        id: true,
+        pseudo: true,
+        team_id: true,
+        is_kicked: true,
+        session_id: true,
+        role: true,
+      },
+    });
+    if (!participant || participant.is_kicked || participant.session_id !== req.params.id) {
+      res
+        .status(403)
+        .json({ error: { code: 'PARTICIPANT_INVALID', message: 'Participant invalide' } });
+      return;
+    }
+    if (participant.role === 'ANIMATOR_FULL') {
+      res.status(403).json({
+        error: { code: 'ANIMATEUR_SEUL', message: 'Tu es animateur seul : tu ne réponds pas' },
+      });
+      return;
+    }
+
+    // Comme /voice-transcribe-deepgram : la réponse est donnée, on referme le buzz.
+    closeBuzz(req.params.roundId, auth.participantId);
+
+    console.info(
+      `[Server][Voice L2] écoute en direct | session=${req.params.id} | playerId=${auth.participantId} | longueur=${transcript.length}`,
+    );
+
+    const result = await runMatchAndCommit({
+      expectedTrackId: (req.body as { track_id?: string } | undefined)?.track_id,
+      sessionId: req.params.id,
+      roundId: req.params.roundId,
+      participantId: participant.id,
+      participantPseudo: participant.pseudo,
+      participantTeamId: participant.team_id,
+      transcript,
+      source: 'deepgram-direct',
+      level: 'L2',
+      // Comme l'envoi du fichier : chaque réponse est tracée.
+      persistTranscript: true,
+    });
+
+    if ('error' in result) {
+      res.status(result.status).json({ error: { code: result.error, message: result.error } });
+      return;
+    }
+
+    res.json({
+      level: 'L2' as const,
+      matched: result.matched,
+      scored: result.scored,
+      score: result.score,
+      target: result.target,
+      transcript: result.transcript_normalized,
+      threshold: VOICE_MATCH_THRESHOLD,
+      give_up_threshold: VOICE_MATCH_GIVEUP_THRESHOLD,
+      position: result.position,
+      total_score: result.total_score,
+      breakdown: result.breakdown,
+      reason: result.reason,
     });
   },
 );
