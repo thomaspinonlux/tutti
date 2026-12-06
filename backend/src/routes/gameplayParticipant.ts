@@ -32,7 +32,14 @@ import {
 } from '../lib/gameState.js';
 import { computeAnswerScore } from '../lib/gameScoring.js';
 import { transcribeAudio, WhisperError } from '../lib/whisper.js';
-import { transcribeWithDeepgram, DeepgramError, ouvrirEcouteDirecte } from '../lib/deepgram.js';
+import {
+  transcribeWithDeepgram,
+  DeepgramError,
+  ouvrirEcouteDirecte,
+  urlEcouteDirecte,
+  langueEcouteDirecte,
+  aideEcoute,
+} from '../lib/deepgram.js';
 import {
   transcribeWithAssemblyAI,
   AssemblyAIError,
@@ -1664,6 +1671,62 @@ function tropDeJetons(participantId: string): boolean {
   return false;
 }
 
+/**
+ * Mots-clés de l'écoute en direct pour le morceau en cours : son titre et son
+ * artiste noyés parmi d'autres morceaux de la même playlist (voir `aideEcoute`).
+ * Aucun morceau en cours, ou erreur : pas d'aide (l'écoute marche sans).
+ */
+const aidesParMorceau = new Map<string, string[]>();
+
+async function aideDuMorceauEnCours(sessionId: string, roundId: string): Promise<string[]> {
+  const active = getActiveTrack(roundId);
+  if (!active) return [];
+  const cle = `${roundId}:${active.track_index}:${active.track_id}`;
+  const deja = aidesParMorceau.get(cle);
+  if (deja) return deja;
+  try {
+    const manche = await prisma.sessionRound.findFirst({
+      where: { id: roundId, session_id: sessionId },
+      select: { playlist_id: true },
+    });
+    if (!manche) return [];
+    const lignes = await prisma.playlistTrack.findMany({
+      where: { playlist_id: manche.playlist_id },
+      select: {
+        track: {
+          select: { id: true, canonical_title: true, artist: { select: { canonical_name: true } } },
+        },
+      },
+    });
+    let courant = lignes.find((l) => l.track.id === active.track_id)?.track;
+    if (!courant) {
+      courant =
+        (await prisma.track.findUnique({
+          where: { id: active.track_id },
+          select: {
+            id: true,
+            canonical_title: true,
+            artist: { select: { canonical_name: true } },
+          },
+        })) ?? undefined;
+    }
+    if (!courant) return [];
+    const motsCles = aideEcoute({
+      courant: { titre: courant.canonical_title, artiste: courant.artist.canonical_name },
+      autres: lignes
+        .filter((l) => l.track.id !== active.track_id)
+        .map((l) => ({ titre: l.track.canonical_title, artiste: l.track.artist.canonical_name })),
+      graine: cle,
+    });
+    if (aidesParMorceau.size > 500) aidesParMorceau.clear();
+    aidesParMorceau.set(cle, motsCles);
+    return motsCles;
+  } catch (err) {
+    console.warn('[écoute en direct] aide impossible — écoute sans mots-clés :', err);
+    return [];
+  }
+}
+
 const liveTokenSchema = z.object({ token: z.string().min(1) });
 
 router.post(
@@ -1685,7 +1748,7 @@ router.post(
         is_kicked: true,
         session_id: true,
         role: true,
-        session: { select: { status: true } },
+        session: { select: { status: true, language: true } },
       },
     });
     if (!participant || participant.is_kicked || participant.session_id !== req.params.id) {
@@ -1711,7 +1774,10 @@ router.post(
       return;
     }
 
-    const ecoute = await ouvrirEcouteDirecte();
+    const motsCles = await aideDuMorceauEnCours(req.params.id, req.params.roundId);
+    const ecoute = await ouvrirEcouteDirecte(
+      urlEcouteDirecte({ langue: langueEcouteDirecte(participant.session.language), motsCles }),
+    );
     if (!ecoute.ok) {
       // L'appareil garde l'ancienne voie : il envoie son enregistrement.
       res.status(503).json({
@@ -1817,6 +1883,13 @@ router.post(
       total_score: result.total_score,
       breakdown: result.breakdown,
       reason: result.reason,
+      // Le direct n'a pas reconnu la réponse (sous le seuil, ou rien entendu) :
+      // l'appareil envoie alors son enregistrement par /voice-transcribe-deepgram.
+      // Ainsi le direct ne fait jamais moins bien que l'ancienne voie (mesure du
+      // 06/12 : 322 réponses reconnues sur 360 au lieu de 307). Faux quand le
+      // joueur a déjà marqué, que le morceau est passé ou la phase finie : un
+      // second envoi ne changerait rien.
+      secours_fichier: !result.matched && (!result.reason || result.reason === 'AUCUNE_PAROLE'),
     });
   },
 );

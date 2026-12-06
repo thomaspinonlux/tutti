@@ -17,6 +17,8 @@
  * de basculer sur Whisper (cf. /voice-transcribe-deepgram qui chainera).
  */
 
+import { createHash } from 'node:crypto';
+
 const DEEPGRAM_URL = 'https://api.deepgram.com/v1/listen';
 const DEEPGRAM_MODEL = process.env.DEEPGRAM_MODEL ?? 'nova-3';
 const DEEPGRAM_TIMEOUT_MS = 8_000;
@@ -186,24 +188,124 @@ const DELAI_JETON_MS = 4_000;
 /**
  * Adresse de l'écoute en direct : son brut 16 kHz mono 16 bits.
  *
- * AUCUN mot-clé (keyterm) : l'adresse part chez le joueur, y mettre le titre
- * ou l'artiste du morceau en cours reviendrait à lui donner la réponse.
+ * Langue : CELLE DE LA SOIRÉE (« fr » le plus souvent), pas « multi ». Mesuré le
+ * 06/12 sur 360 réponses, même son par les deux voies : en direct, « multi »
+ * reconnaît 155 réponses, « fr » 205 — sur une réponse courte, « multi » se
+ * trompe de langue (textes vides, écriture arabe pour « Vanilla Ice »).
  *
- * Langue : LE MÊME RÉGLAGE QUE L'ENVOI DU FICHIER (« multi » par défaut, FR et
- * EN mêlés). En « fr » seul, les titres anglais risquaient d'être moins bien
- * reconnus qu'avec l'ancienne voie (Thomas, 06/12).
+ * Mots-clés : voir `aideEcoute`. Jamais le seul titre du morceau en cours.
  */
-export function urlEcouteDirecte(): string {
-  const langue = process.env.DEEPGRAM_LANGUAGE ?? 'multi';
-  return `wss://api.deepgram.com/v1/listen?model=nova-3&language=${encodeURIComponent(langue)}&smart_format=true&punctuate=true&interim_results=true&encoding=linear16&sample_rate=16000&channels=1`;
+export function urlEcouteDirecte(args: { langue: string; motsCles: readonly string[] }): string {
+  const p = new URLSearchParams();
+  p.set('model', 'nova-3');
+  p.set('language', args.langue);
+  p.set('smart_format', 'true');
+  p.set('punctuate', 'true');
+  p.set('interim_results', 'true');
+  p.set('encoding', 'linear16');
+  p.set('sample_rate', '16000');
+  p.set('channels', '1');
+  for (const m of args.motsCles) p.append('keyterm', m);
+  return `wss://api.deepgram.com/v1/listen?${p.toString()}`;
+}
+
+/** Langue d'écoute en direct : la langue de la soirée si Deepgram la connaît, sinon « fr ». */
+export function langueEcouteDirecte(langueSoiree: string | null | undefined): string {
+  const l = (langueSoiree ?? '').trim().toLowerCase();
+  return l === 'fr' || l === 'en' ? l : 'fr';
+}
+
+/**
+ * Plafonds de l'aide. Deepgram refuse une écoute au-delà de 500 « tokens » de
+ * mots-clés (mesuré : 80 termes / 1 076 caractères refusés ; 37 termes /
+ * 440 caractères acceptés sur 720 écoutes). On reste en dessous des deux.
+ */
+export const AIDE_MAX_CARACTERES = 400;
+export const AIDE_MAX_TERMES = 36;
+const AIDE_MAX_TERME = 60;
+
+export interface MorceauAide {
+  titre: string;
+  artiste: string;
+}
+
+/** Rang stable d'un élément pour une graine donnée : même graine, même ordre. */
+function rang(graine: string, cle: string): string {
+  return createHash('sha256').update(`${graine}|${cle}`).digest('hex');
+}
+
+/**
+ * L'AIDE QUI NE DONNE PAS LA RÉPONSE (Thomas, 06/12).
+ *
+ * L'adresse d'écoute part chez l'appareil : un joueur qui la lirait ne doit pas
+ * y trouver la réponse seule. On y met le titre et l'artiste du morceau en
+ * cours NOYÉS parmi ceux d'autres morceaux de la même playlist (même genre,
+ * donc impossibles à écarter d'un coup d'œil), dans un ordre mêlé.
+ *
+ * La liste est FIXE pour un même morceau (graine = manche + morceau) : appuyer
+ * plusieurs fois redonne la même liste, on ne peut donc pas croiser plusieurs
+ * listes pour isoler la réponse.
+ *
+ * Mesuré le 06/12 (360 réponses, ancienne voie 307) : direct « fr » sans aide
+ * 205, avec une aide de 32 à 37 termes 292.
+ */
+export function aideEcoute(args: {
+  courant: MorceauAide;
+  autres: readonly MorceauAide[];
+  graine: string;
+}): string[] {
+  const termes: string[] = [];
+  const vus = new Set<string>();
+  let total = 0;
+  const ajouter = (terme: string, obligatoire: boolean): boolean => {
+    const t = terme.replace(/\s+/g, ' ').trim();
+    if (!t) return true;
+    const cle = t.toLowerCase();
+    if (vus.has(cle)) return true;
+    if (!obligatoire && t.length > AIDE_MAX_TERME) return true;
+    if (termes.length >= AIDE_MAX_TERMES || total + t.length > AIDE_MAX_CARACTERES) return false;
+    vus.add(cle);
+    termes.push(t);
+    total += t.length;
+    return true;
+  };
+  ajouter(args.courant.titre, true);
+  ajouter(args.courant.artiste, true);
+  // Sans le morceau en cours, l'aide ne sert à rien : on n'en met aucune.
+  if (termes.length === 0) return [];
+
+  const leurres = [...args.autres]
+    .filter(
+      (m) =>
+        m.titre.trim().toLowerCase() !== args.courant.titre.trim().toLowerCase() ||
+        m.artiste.trim().toLowerCase() !== args.courant.artiste.trim().toLowerCase(),
+    )
+    .map((m) => ({ m, r: rang(args.graine, `${m.titre}\u0000${m.artiste}`) }))
+    .sort((x, y) => (x.r < y.r ? -1 : x.r > y.r ? 1 : 0));
+  for (const { m } of leurres) {
+    // Un morceau entre en entier (titre ET artiste) ou pas du tout.
+    const avant = termes.length;
+    const avantTotal = total;
+    const okTitre = ajouter(m.titre, false);
+    const okArtiste = okTitre && ajouter(m.artiste, false);
+    if (!okTitre || !okArtiste) {
+      for (const t of termes.splice(avant)) vus.delete(t.toLowerCase());
+      total = avantTotal;
+      if (termes.length >= AIDE_MAX_TERMES) break;
+    }
+  }
+  return termes
+    .map((t) => ({ t, r: rang(args.graine, t.toLowerCase()) }))
+    .sort((x, y) => (x.r < y.r ? -1 : x.r > y.r ? 1 : 0))
+    .map((x) => x.t);
 }
 
 export type EcouteDirecte =
   | { ok: true; url: string; jeton: string; expireDansS: number }
   | { ok: false; raison: 'SANS_CLE' | 'CLE_REFUSEE' | 'INDISPONIBLE'; statut?: number };
 
-/** Demande à Deepgram un jeton temporaire pour une écoute en direct. */
-export async function ouvrirEcouteDirecte(): Promise<EcouteDirecte> {
+/** Demande à Deepgram un jeton temporaire pour une écoute en direct à l'adresse `url`. */
+export async function ouvrirEcouteDirecte(url: string): Promise<EcouteDirecte> {
   const apiKey = process.env.DEEPGRAM_API_KEY;
   if (!apiKey) return { ok: false, raison: 'SANS_CLE' };
 
@@ -232,7 +334,7 @@ export async function ouvrirEcouteDirecte(): Promise<EcouteDirecte> {
     }
     return {
       ok: true,
-      url: urlEcouteDirecte(),
+      url,
       jeton: j.access_token,
       expireDansS: typeof j.expires_in === 'number' ? j.expires_in : ECOUTE_JETON_S,
     };
