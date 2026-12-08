@@ -27,7 +27,12 @@ import { broadcastToSession } from '../socket/index.js';
 import { etatPourReprise, getActiveQuestion, trySubmitAnswer } from '../lib/gameStateQuizz.js';
 import { etatPublic, motPourDessinateur, proposer } from '../lib/dessin.js';
 import { ecrire, etatPublicEcrireVoter, mesChoix, voter } from '../lib/ecrireVoter.js';
-import { clearAutoReveal, revealCurrentQuestion } from '../lib/gameplayQuizzCore.js';
+import {
+  clearAutoReveal,
+  corrigerReponse,
+  CorrectionErreur,
+  revealCurrentQuestion,
+} from '../lib/gameplayQuizzCore.js';
 import {
   QuizzErreur,
   ajouterTheme,
@@ -56,7 +61,7 @@ async function ensureOwnSession(sessionId: string, workspaceId: string) {
 // Toute la logique vit dans lib/quizzPilotage (partagée avec la manette).
 
 function repondreErreur(res: Response, err: unknown): void {
-  if (err instanceof QuizzErreur) {
+  if (err instanceof QuizzErreur || err instanceof CorrectionErreur) {
     res.status(err.status).json({ error: { code: err.code, message: err.message } });
     return;
   }
@@ -135,6 +140,36 @@ router.post(
     }
     try {
       res.json(await questionSuivante(req.params.id));
+    } catch (err: unknown) {
+      repondreErreur(res, err);
+    }
+  },
+);
+
+// feat/quiz-bareme — l'animateur corrige les points d'une réponse révélée.
+const corrigerSchema = z.object({
+  participant_id: z.string().uuid(),
+  points: z.number().int().min(0).max(100000),
+});
+
+router.post(
+  '/corriger',
+  requireAuth,
+  requireWorkspace,
+  async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+    const parsed = corrigerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Body invalide' } });
+      return;
+    }
+    if (!(await ensureOwnSession(req.params.id, req.workspaceId!))) {
+      res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Session introuvable' } });
+      return;
+    }
+    try {
+      res.json({
+        revelation: await corrigerReponse(req.params.id, parsed.data.participant_id, parsed.data.points),
+      });
     } catch (err: unknown) {
       repondreErreur(res, err);
     }

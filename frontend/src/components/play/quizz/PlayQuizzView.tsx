@@ -19,6 +19,7 @@ import { Button, Card, Badge } from '../../ui/index.js';
 import { repriseQuizz, submitQuizzAnswer } from '../../../lib/sessions.js';
 import { appliquerPause, tempsRestantMs, type MessagePause } from '../../../lib/quizPause.js';
 import { MasterQuizzMenu } from './MasterQuizzMenu.js';
+import { estCorrigeable, libelleReponse } from '../../quizz/CorrectionReponses.js';
 import { DessinJoueur } from '../../dessin/DessinJoueur.js';
 import { EcrireVoterJoueur } from '../../jeux/EcrireVoterJoueur.js';
 import { BacJoueur } from '../../jeux/BacJoueur.js';
@@ -34,6 +35,8 @@ interface RevealResult {
   submitted: string;
   /** Équipes : un coéquipier avait déjà trouvé, cette bonne réponse ne marque pas. */
   equipe_deja_marque?: boolean;
+  /** feat/quiz-bareme — points changés par l'animateur. */
+  corrige?: boolean;
 }
 
 interface QuizzReveal {
@@ -210,6 +213,22 @@ export function PlayQuizzView({
           ? 'revealed'
           : 'asking';
 
+  // feat/quiz-bareme — l'animateur corrige les réponses depuis son téléphone.
+  const correction =
+    isMaster &&
+    activeQuestion &&
+    reveal &&
+    reveal.question_index === activeQuestion.question_index &&
+    estCorrigeable(activeQuestion.type)
+      ? {
+          reponses: reveal.results.map((r) => ({
+            ...r,
+            submitted: libelleReponse(activeQuestion.type, activeQuestion.choices, r.submitted),
+          })),
+          pointsPossibles: activeQuestion.points_possibles ?? [activeQuestion.points, 0],
+        }
+      : null;
+
   // ── Render ──────────────────────────────────────────────────────────────
 
   if (localPhase === 'waitingNextQuestion' || !activeQuestion) {
@@ -228,6 +247,7 @@ export function PlayQuizzView({
             phase={masterPhase}
             finDeManche={finDeManche}
             onAdjustPoints={onAdjustPoints}
+            correction={correction}
           />
         )}
       </div>
@@ -254,6 +274,7 @@ export function PlayQuizzView({
             phase={masterPhase}
             finDeManche={finDeManche}
             onAdjustPoints={onAdjustPoints}
+            correction={correction}
           />
         )}
       </div>
@@ -285,6 +306,7 @@ export function PlayQuizzView({
             phase={masterPhase}
             finDeManche={finDeManche}
             onAdjustPoints={onAdjustPoints}
+            correction={correction}
           />
         )}
       </div>
@@ -310,6 +332,7 @@ export function PlayQuizzView({
             phase={masterPhase}
             finDeManche={finDeManche}
             onAdjustPoints={onAdjustPoints}
+            correction={correction}
           />
         )}
       </div>
@@ -334,6 +357,7 @@ export function PlayQuizzView({
             phase={masterPhase}
             finDeManche={finDeManche}
             onAdjustPoints={onAdjustPoints}
+            correction={correction}
             enPause={!!activeQuestion.en_pause}
             pausable={estPausable(activeQuestion)}
           />
@@ -381,6 +405,7 @@ export function PlayQuizzView({
           phase={masterPhase}
           finDeManche={finDeManche}
           onAdjustPoints={onAdjustPoints}
+          correction={correction}
           enPause={!!activeQuestion.en_pause}
           pausable={estPausable(activeQuestion)}
         />
@@ -468,7 +493,12 @@ function AnswerUI({
   }
   if (type === 'FREE_TEXT') {
     return (
-      <FreeTextAnswer disabled={disabled} submittedValue={submittedValue} onSubmit={onSubmit} />
+      <FreeTextAnswer
+        disabled={disabled}
+        submittedValue={submittedValue}
+        onSubmit={onSubmit}
+        longueurMax={question.reponses_visibles ? 200 : 120}
+      />
     );
   }
   return (
@@ -578,10 +608,13 @@ function FreeTextAnswer({
   disabled,
   submittedValue,
   onSubmit,
+  longueurMax = 120,
 }: {
   disabled: boolean;
   submittedValue: string | null;
   onSubmit: (value: string) => void;
+  /** feat/quiz-bareme — une réponse drôle a besoin d'une phrase entière. */
+  longueurMax?: number;
 }): JSX.Element {
   const { t } = useTranslation();
   const [text, setText] = useState(submittedValue ?? '');
@@ -601,7 +634,7 @@ function FreeTextAnswer({
         disabled={disabled}
         autoFocus
         placeholder={t('playQuizz.freeTextPlaceholder')}
-        maxLength={120}
+        maxLength={longueurMax}
         className="w-full px-4 py-3 border-2 border-hairline rounded text-lg font-medium bg-cream focus:bg-cream-3"
       />
       <Button type="submit" disabled={disabled || !text.trim()} size="lg" className="w-full">
@@ -718,6 +751,24 @@ function RevealedView({
         {myRank >= 0 && (
           <p className="font-mono text-xs uppercase tracking-wider mt-2">
             {t('playQuizz.rankOnQuestion', { rank: myRank + 1 })}
+          </p>
+        )}
+      </Card>
+    );
+  }
+
+  // feat/quiz-bareme — « la réponse la plus drôle » : ni bonne ni mauvaise
+  // réponse. On dit au joueur ce qu'il marque ; l'animateur peut encore choisir.
+  if (question.reponses_visibles) {
+    return (
+      <Card tone={score > 0 ? 'basil' : 'cream'} size="md" className="text-center">
+        <p className="font-display text-4xl">{score > 0 ? `+${score} pts` : '0 pt'}</p>
+        {myResult?.equipe_deja_marque && (
+          <p className="font-editorial italic mt-1">{t('playQuizz.equipeDejaMarque')}</p>
+        )}
+        {mySubmitted !== null && (
+          <p className="font-editorial italic text-sm mt-2 [overflow-wrap:anywhere]">
+            {t('playQuizz.yourAnswer', { value: mySubmitted })}
           </p>
         )}
       </Card>

@@ -484,6 +484,13 @@ export interface CurrentQuestionState {
   en_pause?: boolean;
   /** Temps restant figé pendant la pause (ms). */
   restant_ms?: number;
+  /**
+   * feat/quiz-bareme — valeurs que l'animateur peut donner à une réponse (de la
+   * plus haute à 0). Sert aux touches de correction de la console.
+   */
+  points_possibles?: number[];
+  /** feat/quiz-bareme — à la révélation, la salle voit toutes les réponses. */
+  reponses_visibles?: boolean;
 }
 
 /** BLUFF / FUNNY — un choix proposé au vote (auteurs cachés jusqu'à la révélation). */

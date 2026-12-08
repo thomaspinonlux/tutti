@@ -18,6 +18,11 @@ import { Badge, Button, Card } from '../../ui/index.js';
 import { SceneDessin } from '../../dessin/SceneDessin.js';
 import { SceneBac, SceneEcrireVoter } from '../../jeux/SceneJeux.js';
 import { Icone } from '../../ui/Icone.js';
+import {
+  CorrectionReponses,
+  estCorrigeable,
+  libelleReponse,
+} from '../../quizz/CorrectionReponses.js';
 
 interface RevealResult {
   participant_id: string;
@@ -27,6 +32,8 @@ interface RevealResult {
   answered_at_ms: number;
   score: number;
   submitted: string;
+  corrige?: boolean;
+  equipe_deja_marque?: boolean;
 }
 
 interface Props {
@@ -53,6 +60,10 @@ interface Props {
   sessionId?: string;
   /** Le mot à dessiner, montré à l'animateur (jamais en publicView). */
   motAnimateur?: string | null;
+  /** feat/quiz-bareme — l'animateur corrige une réponse (null en publicView). */
+  onCorriger?: ((participantId: string, points: number) => Promise<void>) | null;
+  /** Nom d'une équipe par son id (parties en équipes). */
+  nomEquipe?: (teamId: string) => string | undefined;
 }
 
 export function QuestionConsole({
@@ -67,6 +78,8 @@ export function QuestionConsole({
   onPause = null,
   xl = false,
   socket = null,
+  onCorriger = null,
+  nomEquipe,
   sessionId,
   motAnimateur = null,
 }: Props): JSX.Element {
@@ -269,34 +282,50 @@ export function QuestionConsole({
               />
             )}
 
-            {/* Phase revealed : classement */}
-            {!isAsking && lastReveal && lastReveal.question_index === state.question_index && (
-              <div className="mt-6">
-                <p className="font-mono text-xs uppercase tracking-wider text-ink-soft mb-2">
-                  {t('hostQuizz.questionResults')}
-                </p>
-                <ol className="space-y-1">
-                  {lastReveal.results.slice(0, 10).map((r, idx) => (
-                    <li
-                      key={r.participant_id}
-                      className={`flex items-center gap-2 px-3 py-1.5 border-2 border-hairline rounded text-sm ${
-                        r.is_correct ? 'bg-basil/20' : 'bg-cream'
-                      }`}
-                    >
-                      <span className="font-mono text-xs text-ink-soft w-5">{idx + 1}.</span>
-                      <span className="flex-1 truncate font-medium">{r.pseudo}</span>
-                      <span className="font-mono text-xs text-ink-soft truncate max-w-[40%]">
-                        {r.submitted}
-                      </span>
-                      <span className="font-mono font-bold w-16 text-right">
-                        {r.is_correct ? '+' : ''}
-                        {r.score}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
+            {/* Phase revealed : les réponses. feat/quiz-bareme — toutes, et
+                l'animateur peut en changer les points (jamais sur l'écran public). */}
+            {!isAsking &&
+              lastReveal &&
+              lastReveal.question_index === state.question_index &&
+              (estCorrigeable(state.type) && !xl ? (
+                <div className="mt-6" data-testid="correction-reponses">
+                  <CorrectionReponses
+                    reponses={lastReveal.results.map((r) => ({
+                      ...r,
+                      submitted: libelleReponse(state.type, state.choices, r.submitted),
+                    }))}
+                    pointsPossibles={state.points_possibles ?? [state.points, 0]}
+                    nomEquipe={nomEquipe}
+                    onCorriger={onCorriger}
+                  />
+                </div>
+              ) : (
+                <div className="mt-6">
+                  <p className="font-mono text-xs uppercase tracking-wider text-ink-soft mb-2">
+                    {t('hostQuizz.questionResults')}
+                  </p>
+                  <ol className="space-y-1">
+                    {lastReveal.results.slice(0, 10).map((r, idx) => (
+                      <li
+                        key={r.participant_id}
+                        className={`flex items-center gap-2 px-3 py-1.5 border-2 border-hairline rounded text-sm ${
+                          r.is_correct ? 'bg-basil/20' : 'bg-cream'
+                        }`}
+                      >
+                        <span className="font-mono text-xs text-ink-soft w-5">{idx + 1}.</span>
+                        <span className="flex-1 truncate font-medium">{r.pseudo}</span>
+                        <span className="font-mono text-xs text-ink-soft truncate max-w-[40%]">
+                          {r.submitted}
+                        </span>
+                        <span className="font-mono font-bold w-16 text-right">
+                          {r.is_correct ? '+' : ''}
+                          {r.score}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              ))}
           </div>
         </>
       )}
@@ -432,12 +461,14 @@ function FreeTextDisplay({
       </p>
     );
   }
+  // feat/quiz-bareme — pas de bonne réponse (« la plus drôle ») : rien à afficher.
+  if (revealAnswer.trim() === '') return <></>;
   return (
     <Card tone="basil" size="lg" className="text-center">
       <p className="font-mono text-xs uppercase tracking-wider mb-2">
         {t('hostQuizz.correctAnswerLabel')}
       </p>
-      <p className="font-display text-4xl mb-1">{revealAnswer}</p>
+      <p className="font-display text-4xl mb-1 [overflow-wrap:anywhere]">{revealAnswer}</p>
       {revealAlt && <p className="font-editorial italic text-xl text-ink-soft">{revealAlt}</p>}
     </Card>
   );

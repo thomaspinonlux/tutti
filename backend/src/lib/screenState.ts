@@ -45,6 +45,8 @@ export type ScreenState =
       sessionId: string;
       joinCode: string;
       sessionName: string | null;
+      /** feat/partie-en-anglais — langue de la partie : l'écran s'y met. */
+      langue: string;
       players: Array<{ id: string; pseudo: string; team_id: string | null }>;
       /** fix/tv-quiz — la TV distingue le quiz du blind test dans la salle d'attente. */
       gameType: 'TRACKS' | 'QUIZZ';
@@ -55,6 +57,8 @@ export type ScreenState =
       sessionId: string;
       joinCode: string;
       sessionName: string | null;
+      /** feat/partie-en-anglais — langue de la partie : l'écran s'y met. */
+      langue: string;
       /**
        * Vue session enrichie pour MainScreenView (rounds + participants +
        * is_paused + has_animator + mode). Sérialisée à chaque tick — payload
@@ -82,6 +86,8 @@ export type ScreenState =
       sessionId: string;
       joinCode: string;
       sessionName: string | null;
+      /** feat/partie-en-anglais — langue de la partie : l'écran s'y met. */
+      langue: string;
       session: SessionWithParticipants;
       currentTrack: CurrentTrackState | null;
       /** fix/classement-qui-disparait-en-pause — mêmes scores qu'en jeu. */
@@ -98,6 +104,8 @@ export type ScreenState =
       sessionId: string;
       joinCode: string;
       sessionName: string | null;
+      /** feat/partie-en-anglais — langue de la partie : l'écran s'y met. */
+      langue: string;
       cumulative: CumulativeScore[];
       /** feat/tv-round-results — classement de la manche + plus rapide (mirror TV). */
       roundRanking: RoundRankingEntry[];
@@ -112,6 +120,8 @@ export type ScreenState =
       sessionId: string;
       joinCode: string;
       sessionName: string | null;
+      /** feat/partie-en-anglais — langue de la partie : l'écran s'y met. */
+      langue: string;
       finalScores: CumulativeScore[];
       lastUpdate: string;
     }
@@ -124,6 +134,8 @@ export type ScreenState =
       sessionId: string;
       joinCode: string;
       sessionName: string | null;
+      /** feat/partie-en-anglais — langue de la partie : l'écran s'y met. */
+      langue: string;
       focused_playlist_id: string;
       /** Position de scroll VERTICALE de la grille host, ratio 0..1. */
       scroll_ratio: number;
@@ -400,6 +412,7 @@ export async function computeScreenState(workspaceId: string): Promise<ScreenSta
       sessionId: session.id,
       joinCode: session.short_code,
       sessionName: session.name,
+      langue: session.language,
       finalScores,
       lastUpdate,
     };
@@ -432,6 +445,7 @@ export async function computeScreenState(workspaceId: string): Promise<ScreenSta
       sessionId: session.id,
       joinCode: session.short_code,
       sessionName: session.name,
+      langue: session.language,
       session: serializeSession(session),
       currentTrack: masquerReponseAvantRevelation(currentTrack),
       cumulative: cumulativePause,
@@ -460,6 +474,7 @@ export async function computeScreenState(workspaceId: string): Promise<ScreenSta
       sessionId: session.id,
       joinCode: session.short_code,
       sessionName: session.name,
+      langue: session.language,
       session: serializeSession(session),
       currentTrack: masquerReponseAvantRevelation(currentTrack),
       cumulative,
@@ -490,6 +505,7 @@ export async function computeScreenState(workspaceId: string): Promise<ScreenSta
       sessionId: session.id,
       joinCode: session.short_code,
       sessionName: session.name,
+      langue: session.language,
       focused_playlist_id: focus.playlistId,
       scroll_ratio: focus.scrollRatio,
       h_ratios: focus.hRatios,
@@ -522,6 +538,7 @@ export async function computeScreenState(workspaceId: string): Promise<ScreenSta
       sessionId: session.id,
       joinCode: session.short_code,
       sessionName: session.name,
+      langue: session.language,
       cumulative,
       roundRanking: roundResults.round_ranking,
       roundRankingJoueurs: roundResults.round_ranking_joueurs,
@@ -541,6 +558,7 @@ export async function computeScreenState(workspaceId: string): Promise<ScreenSta
     sessionId: session.id,
     joinCode: session.short_code,
     sessionName: session.name,
+    langue: session.language,
     players,
     gameType: session.game_type === 'QUIZZ' ? 'QUIZZ' : 'TRACKS',
     lastUpdate,

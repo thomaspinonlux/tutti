@@ -763,6 +763,9 @@ model Question {
   media_youtube_id     String?
   media_start_sec      Int?
   media_duration_sec   Int?
+  /// feat/quiz-bareme — barème propre à la question (quiz d'entreprise). Null =
+  /// notation habituelle. Forme : voir lib/quizzBareme.ts.
+  bareme               Json?
   created_at           DateTime     @default(now()) @db.Timestamptz(6)
 
   set QuestionSet @relation(fields: [set_id], references: [id], onDelete: Cascade)

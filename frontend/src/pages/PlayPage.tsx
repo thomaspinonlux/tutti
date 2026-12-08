@@ -13,6 +13,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useLangueDeLaPartie } from '../lib/useLangueDeLaPartie.js';
 import { useNouvelleVersion } from '../lib/useNouvelleVersion.js';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -146,6 +147,8 @@ export function PlayPage(): JSX.Element {
    * champ : on considere alors le vocal actif, comme avant.
    */
   const vocalActif = view?.voice_enabled !== false;
+  // feat/partie-en-anglais — une partie en anglais met cet écran en anglais.
+  useLangueDeLaPartie(view?.language);
   /**
    * feat/jouer-sans-micro — CE téléphone joue sans micro (refusé, ou absent).
    * Son écran de jeu est alors celui d'une partie écrite : pas de buzzer

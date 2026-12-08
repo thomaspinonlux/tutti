@@ -160,6 +160,11 @@ export function memoriserEtat(sessionId: string, state: CurrentQuestionState): v
   dernieresRevelations.delete(sessionId);
 }
 
+/** feat/quiz-bareme — la révélation en cours (pour la corriger). */
+export function derniereRevelation(sessionId: string): RevelationQuizz | null {
+  return dernieresRevelations.get(sessionId) ?? null;
+}
+
 export function memoriserRevelation(sessionId: string, revelation: RevelationQuizz): void {
   dernieresRevelations.set(sessionId, revelation);
 }

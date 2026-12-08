@@ -27,6 +27,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useLangueDeLaPartie } from '../lib/useLangueDeLaPartie.js';
 import { useNouvelleVersion } from '../lib/useNouvelleVersion.js';
 import { getShareableOrigin } from '../lib/platform.js';
 import { useSearchParams } from 'react-router-dom';
@@ -75,6 +76,8 @@ export function ScreenPage(): JSX.Element {
   // fix/pas-de-rechargement-pendant-une-partie (06/11) — la TV ne se recharge
   // plus que quand aucune partie n'est en cours (écran de repos).
   useNouvelleVersion(!screenState || screenState.state === 'IDLE', 'tv');
+  // feat/partie-en-anglais — une partie en anglais met cet écran en anglais.
+  useLangueDeLaPartie(screenState && 'langue' in screenState ? screenState.langue : null);
   const [error, setError] = useState<string | null>(null);
   const idleStreakRef = useRef(0);
   // feat/quiz-comme-le-blind-test — le quiz sur la TV, piloté par socket.

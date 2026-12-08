@@ -29,6 +29,8 @@ export interface ScoreInput {
   submitted_at_ms: number;
   started_at_ms: number;
   time_limit_ms: number;
+  /** feat/quiz-bareme — points exacts, sans bonus de rapidité. */
+  sans_bonus?: boolean;
 }
 
 export interface ScoreResult {
@@ -56,7 +58,9 @@ export function computeQuestionScore(input: ScoreInput): ScoreResult {
   // Bonus vitesse — proportionnel au temps restant
   const elapsed = input.submitted_at_ms - input.started_at_ms;
   const timeRemainingRatio = Math.max(0, 1 - elapsed / input.time_limit_ms);
-  const speedBonus = Math.round(input.base_points * SPEED_BONUS_RATIO * timeRemainingRatio);
+  const speedBonus = input.sans_bonus
+    ? 0
+    : Math.round(input.base_points * SPEED_BONUS_RATIO * timeRemainingRatio);
 
   return {
     is_correct: true,

@@ -457,6 +457,8 @@ async function ajouterQuizPerso(
             answer_aliases_lang2: q.answer_aliases_lang2,
             time_limit_sec: q.time_limit_sec,
             points: q.points,
+            // feat/quiz-bareme — le barème du client suit ses questions.
+            ...(q.bareme !== null ? { bareme: q.bareme as Prisma.InputJsonValue } : {}),
             media_type: q.media_type,
             media_url: q.media_url,
             media_youtube_id: q.media_youtube_id,

@@ -33,6 +33,7 @@ import {
   rejectCurrentLyrics,
   lyricsErrorStatus,
 } from '../lib/lyrics/lyricsActions.js';
+import { corrigerReponse, CorrectionErreur } from '../lib/gameplayQuizzCore.js';
 import { requireMasterParticipant } from '../middleware/master.js';
 import { prendreVerrouLancement, libererVerrouLancement } from '../lib/verrouLancement.js';
 import { broadcastToSession } from '../socket/index.js';
@@ -1172,7 +1173,7 @@ router.post(
 // téléphone qui a la manette choisit les thèmes et pilote les questions.
 
 function erreurQuizz(res: Response, err: unknown): void {
-  if (err instanceof QuizzErreur) {
+  if (err instanceof QuizzErreur || err instanceof CorrectionErreur) {
     res.status(err.status).json({ error: { code: err.code, message: err.message } });
     return;
   }
@@ -1264,6 +1265,28 @@ router.post(
     }
   },
 );
+
+// feat/quiz-bareme — la manette corrige les points d'une réponse révélée.
+const corrigerQuizzSchema = z.object({
+  token: z.string(),
+  target_participant_id: z.string().uuid(),
+  points: z.number().int().min(0).max(100000),
+});
+
+router.post('/quizz/corriger', async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+  const parsed = corrigerQuizzSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Body invalide' } });
+    return;
+  }
+  try {
+    res.json({
+      revelation: await corrigerReponse(req.params.id, parsed.data.target_participant_id, parsed.data.points),
+    });
+  } catch (err: unknown) {
+    erreurQuizz(res, err);
+  }
+});
 
 // feat/quiz-pause — la manette met en pause / reprend la question.
 router.post('/quizz/pause', async (req: Request<{ id: string }>, res: Response): Promise<void> => {

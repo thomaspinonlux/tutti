@@ -40,6 +40,7 @@ import {
   nextQuestion,
   playQuestion,
   revealQuestion,
+  corrigerReponseQuizz,
   startSession,
 } from '../lib/sessions.js';
 import { getShareableOrigin } from '../lib/platform.js';
@@ -66,6 +67,8 @@ interface QuizzReveal {
     answered_at_ms: number;
     score: number;
     submitted: string;
+    corrige?: boolean;
+    equipe_deja_marque?: boolean;
   }>;
   /** feat/jeux-de-salon — détail des votes ou des grilles. */
   details?: import('@tutti/shared').DetailsVote | import('@tutti/shared').DetailsBac | null;
@@ -529,6 +532,13 @@ export function HostQuizzView({
               xl={publicView}
               socket={socket}
               sessionId={session.id}
+              onCorriger={
+                publicView
+                  ? null
+                  : (participantId, points) =>
+                      corrigerReponseQuizz(session.id, participantId, points)
+              }
+              nomEquipe={(id) => (session.teams_config ?? []).find((e) => e.id === id)?.name}
               motAnimateur={
                 publicView || activeQuestion.type !== 'DRAWING'
                   ? null

@@ -1051,7 +1051,15 @@
     "reprendre": "▶ Resume",
     "enPause": "Game paused",
     "enPauseHint": "The host paused the game; the timer resumes soon.",
-    "nouvellePartie": "New game"
+    "nouvellePartie": "New game",
+    "reponsesTitre_one": "{{count}} answer",
+    "reponsesTitre_other": "{{count}} answers",
+    "correctionAide": "Tap a value to change the points of an answer.",
+    "correctionEchec": "Correction not saved — try again.",
+    "aucuneReponse": "Nobody answered.",
+    "corrigeParAnimateur": "Corrected by the host",
+    "equipeDejaMarque": "Their team had already answered",
+    "pointsDe": "Points for {{pseudo}}"
   },
   "settings": {
     "title": "Settings",
@@ -1214,7 +1222,8 @@
       "blindTestAide": "Pick a playlist: 15 clips of 30 seconds, 4 choices on the phones. Sound plays from the device where the console is open."
     },
     "titres": "{{count}} tracks",
-    "lancerExtrait": "Play the clip"
+    "lancerExtrait": "Play the clip",
+    "tvNobodyAnswered": "Nobody answered"
   },
   "dessin": {
     "titre": "Draw & guess",

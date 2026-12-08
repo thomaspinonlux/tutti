@@ -5,6 +5,7 @@
  * puis la bonne réponse et qui l'a trouvée. Alimenté par les événements
  * socket du quiz (la TV n'avait aucune vue quiz : elle restait sur le lobby).
  */
+import { AutoScrollList } from './AutoScrollList.js';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CurrentQuestionState } from '@tutti/shared';
@@ -22,7 +23,14 @@ import { Rang, Icone } from '../ui/Icone.js';
 
 export interface QuizTvReveal {
   reveal: { answer: string; answer_alt?: string };
-  results: Array<{ participant_id: string; pseudo: string; is_correct: boolean; score?: number; submitted?: string }>;
+  results: Array<{
+    participant_id: string;
+    pseudo: string;
+    is_correct: boolean;
+    score?: number;
+    submitted?: string;
+    equipe_deja_marque?: boolean;
+  }>;
   /** feat/jeux-de-salon — détail des votes ou des grilles. */
   details?: DetailsVote | DetailsBac | null;
 }
@@ -68,7 +76,11 @@ export function ScreenQuizView({
   // fix/quiz-classement-tv — le classement du quiz sur la TV, relu à chaque
   // révélation et entre deux questions (la TV n'en montrait aucun).
   const [classement, setClassement] = useState<CumulativeScore[]>([]);
-  const cleClassement = `${question?.question_index ?? 'x'}-${reveal ? 'r' : 'q'}-${finDeManche ? 'f' : ''}`;
+  // feat/quiz-bareme — une correction de l'animateur change les points : la
+  // clé suit les points de la révélation, le classement est relu.
+  const cleClassement = `${question?.question_index ?? 'x'}-${
+    reveal ? `r${reveal.results.map((r) => r.score ?? 0).join('.')}` : 'q'
+  }-${finDeManche ? 'f' : ''}`;
   useEffect(() => {
     if (question && !reveal && !finDeManche) return;
     let vivant = true;
@@ -186,6 +198,51 @@ export function ScreenQuizView({
     );
   }
 
+  // feat/quiz-bareme — « la réponse la plus drôle » : à la révélation, la salle
+  // lit TOUTES les réponses ; celle que l'animateur choisit passe en tête, en vert.
+  if (question.reponses_visibles && reveal) {
+    const meilleur = Math.max(...(question.points_possibles ?? [question.points]));
+    const reponses = reveal.results.filter((r) => (r.submitted ?? '').trim() !== '' && !r.equipe_deja_marque);
+    return (
+      <div className="h-screen overflow-hidden bg-gradient-to-b from-[#0E0D17] to-[#181628] text-white flex flex-col p-10 gap-6">
+        <p className="font-mono text-lg uppercase tracking-[0.25em] text-white/60">
+          {question.category ?? 'Quiz'} ·{' '}
+          {question.numero_manche && question.total_manche
+            ? t('hostQuizz.questionSur', { n: question.numero_manche, total: question.total_manche })
+            : t('quizTheme.tvQuestion', { n: question.question_index + 1 })}
+        </p>
+        <h1 className="font-display text-4xl leading-tight text-center whitespace-pre-line [overflow-wrap:anywhere]">
+          {question.text}
+        </h1>
+        {reponses.length === 0 ? (
+          <p className="text-center font-mono text-2xl text-white/70">{t('quizTheme.tvNobodyAnswered')}</p>
+        ) : (
+          <AutoScrollList className="flex-1 min-h-0">
+            <ul className="grid gap-4 grid-cols-1 landscape:grid-cols-2" data-testid="tv-reponses">
+              {reponses.map((r) => {
+                const choisie = (r.score ?? 0) >= meilleur && meilleur > 0;
+                return (
+                  <li
+                    key={r.participant_id}
+                    className={`rounded-2xl border-2 px-6 py-4 min-w-0 ${
+                      choisie ? 'border-[#00E5A3] bg-[#00E5A3]/25' : 'border-white/15 bg-white/[0.06]'
+                    }`}
+                  >
+                    <p className="text-3xl font-semibold [overflow-wrap:anywhere]">{r.submitted}</p>
+                    <p className="mt-2 flex items-center justify-between gap-4 font-mono text-xl text-white/70">
+                      <span className="min-w-0 truncate">{r.pseudo}</span>
+                      <span className="font-bold tabular-nums text-white">+{r.score ?? 0}</span>
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          </AutoScrollList>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className={fond}>
       <div className="absolute top-6 left-8 right-8 flex items-center justify-between">
@@ -259,8 +316,8 @@ export function ScreenQuizView({
 
       {revele && (
         <div className="mt-10 text-center">
-          {choix.length === 0 && (
-            <p className="font-display text-5xl mb-4" style={{ color: '#00E5A3' }}>
+          {choix.length === 0 && bonne && (
+            <p className="font-display text-5xl mb-4 [overflow-wrap:anywhere]" style={{ color: '#00E5A3' }}>
               {bonne}
             </p>
           )}

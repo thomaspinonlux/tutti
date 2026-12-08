@@ -18,9 +18,11 @@ import {
   masterPlayQuestion,
   masterRevealQuestion,
   masterPauseQuiz,
+  masterCorrigerReponseQuizz,
 } from '../../../lib/sessions.js';
 import { Button, Card } from '../../ui/index.js';
 import { ChoixThemeQuiz } from '../../quizz/ChoixThemeQuiz.js';
+import { CorrectionReponses, type ReponseACorriger } from '../../quizz/CorrectionReponses.js';
 
 interface Props {
   sessionId: string;
@@ -34,6 +36,11 @@ interface Props {
   /** feat/quiz-pause — question en pause, et question qui accepte la pause. */
   enPause?: boolean;
   pausable?: boolean;
+  /**
+   * feat/quiz-bareme — les réponses de la question révélée, que l'animateur
+   * peut corriger depuis son téléphone (null : rien à corriger).
+   */
+  correction?: { reponses: ReponseACorriger[]; pointsPossibles: number[] } | null;
 }
 
 export function MasterQuizzMenu({
@@ -44,6 +51,7 @@ export function MasterQuizzMenu({
   onAdjustPoints,
   enPause = false,
   pausable = false,
+  correction = null,
 }: Props): JSX.Element {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -154,6 +162,18 @@ export function MasterQuizzMenu({
         <Button onClick={() => void handleNext()} disabled={busy} size="lg" className="w-full">
           {t('masterQuizz.nextQuestion')}
         </Button>
+      )}
+
+      {phase === 'revealed' && correction && (
+        <div className="text-left" data-testid="correction-reponses">
+          <CorrectionReponses
+            reponses={correction.reponses}
+            pointsPossibles={correction.pointsPossibles}
+            onCorriger={(participantId, points) =>
+              masterCorrigerReponseQuizz(sessionId, token, participantId, points)
+            }
+          />
+        </div>
       )}
 
       {onAdjustPoints && (

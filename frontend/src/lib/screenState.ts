@@ -30,6 +30,8 @@ export type ScreenState =
       sessionId: string;
       joinCode: string;
       sessionName: string | null;
+      /** feat/partie-en-anglais — langue de la partie : l'écran s'y met. */
+      langue?: string;
       players: Array<{ id: string; pseudo: string; team_id: string | null }>;
       /** fix/tv-quiz — absent sur un serveur pas encore à jour : blind test. */
       gameType?: 'TRACKS' | 'QUIZZ';
@@ -40,6 +42,8 @@ export type ScreenState =
       sessionId: string;
       joinCode: string;
       sessionName: string | null;
+      /** feat/partie-en-anglais — langue de la partie : l'écran s'y met. */
+      langue?: string;
       /**
        * Vue session enrichie pour MainScreenView (rounds + participants +
        * is_paused + has_animator + mode). Permet à la TV v2 d'afficher
@@ -67,6 +71,8 @@ export type ScreenState =
       sessionId: string;
       joinCode: string;
       sessionName: string | null;
+      /** feat/partie-en-anglais — langue de la partie : l'écran s'y met. */
+      langue?: string;
       session: SessionWithParticipants;
       currentTrack: CurrentTrackState | null;
       /** fix/classement-qui-disparait-en-pause — mêmes scores qu'en jeu. */
@@ -83,6 +89,8 @@ export type ScreenState =
       sessionId: string;
       joinCode: string;
       sessionName: string | null;
+      /** feat/partie-en-anglais — langue de la partie : l'écran s'y met. */
+      langue?: string;
       cumulative: CumulativeScore[];
       roundRanking: RoundRankingEntry[];
       /** Mode équipes : classement par joueur, sous celui des équipes. */
@@ -96,6 +104,8 @@ export type ScreenState =
       sessionId: string;
       joinCode: string;
       sessionName: string | null;
+      /** feat/partie-en-anglais — langue de la partie : l'écran s'y met. */
+      langue?: string;
       finalScores: CumulativeScore[];
       lastUpdate: string;
     }
@@ -107,6 +117,8 @@ export type ScreenState =
       sessionId: string;
       joinCode: string;
       sessionName: string | null;
+      /** feat/partie-en-anglais — langue de la partie : l'écran s'y met. */
+      langue?: string;
       /** Playlist centrée côté animateur → carte highlightée sur la TV. */
       focused_playlist_id: string;
       /** Position de scroll VERTICALE de la grille host, ratio 0..1. */

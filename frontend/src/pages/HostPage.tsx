@@ -81,6 +81,7 @@ import { useAppleMusicAudioSync } from '../lib/useAppleMusicAudioSync.js';
 import { useExternalPlayerScreen, USE_NATIVE_TV } from '../lib/useExternalPlayerScreen.js';
 import { externalScreen } from '../lib/externalScreen.js';
 import { remoteLog, installRemoteErrorCapture } from '../lib/remoteLog.js';
+import { useLangueDeLaPartie } from '../lib/useLangueDeLaPartie.js';
 import { useNouvelleVersion } from '../lib/useNouvelleVersion.js';
 import { useLobbyAmbiance } from '../lib/useLobbyAmbiance.js';
 import { getReglageAmbiance, type ReglageAmbiance } from '../lib/ambiance.js';
@@ -1017,6 +1018,8 @@ function HostPageInner(): JSX.Element {
   // hors partie ou une fois la partie terminée.
   const horsPartie = !session || session.status === 'ENDED';
   useNouvelleVersion(horsPartie && !currentTrack && !busy, 'console');
+  // feat/partie-en-anglais — une partie en anglais met la console en anglais.
+  useLangueDeLaPartie(session?.language);
   const lastEndedRound = session
     ? [...session.rounds].reverse().find((r) => r.status === 'ENDED')
     : null;

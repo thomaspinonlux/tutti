@@ -1051,7 +1051,15 @@
     "reprendre": "▶ Reprendre",
     "enPause": "Jeu en pause",
     "enPauseHint": "L'animateur a mis le jeu en pause, le chrono reprend bientôt.",
-    "nouvellePartie": "Nouvelle partie"
+    "nouvellePartie": "Nouvelle partie",
+    "reponsesTitre_one": "{{count}} réponse",
+    "reponsesTitre_other": "{{count}} réponses",
+    "correctionAide": "Touche une valeur pour changer les points d’une réponse.",
+    "correctionEchec": "Correction non prise en compte — réessaie.",
+    "aucuneReponse": "Personne n’a répondu.",
+    "corrigeParAnimateur": "Corrigé par l’animateur",
+    "equipeDejaMarque": "Son équipe avait déjà répondu",
+    "pointsDe": "Points de {{pseudo}}"
   },
   "settings": {
     "title": "Paramètres",
@@ -1214,7 +1222,8 @@
       "blindTestAide": "Choisis une playlist : 15 extraits de 30 secondes, 4 propositions sur les téléphones. Le son sort de l'appareil où la console est ouverte."
     },
     "titres": "{{count}} titres",
-    "lancerExtrait": "Lancer l'extrait"
+    "lancerExtrait": "Lancer l'extrait",
+    "tvNobodyAnswered": "Personne n’a répondu"
   },
   "dessin": {
     "titre": "Dessin à deviner",

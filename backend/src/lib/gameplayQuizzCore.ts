@@ -19,7 +19,15 @@ import { ScoreEventType, type Question } from '@prisma/client';
 import type { CurrentQuestionState, QuestionType } from '@tutti/shared';
 import { prisma } from './prisma.js';
 import { broadcastToSession } from '../socket/index.js';
-import { getActiveQuestion, memoriserEtat, memoriserRevelation, revealAnswers } from './gameStateQuizz.js';
+import {
+  derniereRevelation,
+  getActiveQuestion,
+  memoriserEtat,
+  memoriserRevelation,
+  revealAnswers,
+  type RevelationQuizz,
+} from './gameStateQuizz.js';
+import { lireBareme, pointsDuBareme, pointsPossibles } from './quizzBareme.js';
 import { computeQuestionScore } from './quizzScoring.js';
 import { matchAnswer } from './quizzMatch.js';
 import { bilanDessin } from './dessin.js';
@@ -100,6 +108,13 @@ export function buildAndBroadcastQuestion(
     } catch {
       /* fallback : pas de bornes */
     }
+  }
+
+  // feat/quiz-bareme — la console sait quelles valeurs l'animateur peut donner.
+  const bareme = lireBareme(question.bareme);
+  if (bareme) {
+    state.points_possibles = pointsPossibles(bareme, question.points);
+    if (bareme.reponses_visibles) state.reponses_visibles = true;
   }
 
   memoriserEtat(sessionId, state);
@@ -195,9 +210,24 @@ async function revelerInterne(
 
   // V0 simple : on score toujours en langue 1 (lang1).
   const playerLang = 'lang1' as const;
+  // feat/quiz-bareme — barème du client : paliers de points, bonus de rapidité
+  // au choix. Sans barème, la notation habituelle.
+  const bareme = lireBareme(question.bareme);
   const state = revealAnswers(
     sessionId,
     ({ value, submitted_at_ms, started_at_ms, time_limit_ms, base_points }) => {
+      if (bareme && bareme.paliers.length > 0) {
+        const points = pointsDuBareme(bareme, value);
+        const score = computeQuestionScore({
+          is_correct: points > 0,
+          base_points: points,
+          submitted_at_ms,
+          started_at_ms,
+          time_limit_ms,
+          sans_bonus: !bareme.bonus_vitesse,
+        });
+        return { is_correct: score.is_correct, score: score.score };
+      }
       const matchResult = matchAnswer(question, value, playerLang);
       const score = computeQuestionScore({
         is_correct: matchResult.is_correct,
@@ -206,6 +236,7 @@ async function revelerInterne(
         submitted_at_ms,
         started_at_ms,
         time_limit_ms,
+        sans_bonus: bareme ? !bareme.bonus_vitesse : false,
       });
       return { is_correct: score.is_correct, score: score.score };
     },
@@ -444,4 +475,131 @@ async function revelerJeuDeSalon(
   };
   memoriserRevelation(sessionId, revelation);
   broadcastToSession(sessionId, 'quizz:question_revealed', revelation);
+}
+
+// ── feat/quiz-bareme — CORRECTION PAR L'ANIMATEUR ──────────────────────────
+//
+// Thomas, 08/12 : « l'animateur a un accès pour pouvoir faire les modifs s'il
+// a besoin ». Une réponse libre peut être juste sans ressembler à la réponse
+// attendue, et la réponse la plus drôle ne se décide pas par un calcul : une
+// fois la question révélée, l'animateur donne à une réponse une des valeurs du
+// barème (ou 0). Les points déjà comptés pour cette réponse sont remplacés.
+
+export class CorrectionErreur extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status = 409,
+  ) {
+    super(message);
+  }
+}
+
+const TYPES_CORRIGEABLES: readonly string[] = ['MCQ', 'TRUE_FALSE', 'FREE_TEXT', 'ESTIMATION'];
+const correctionsEnCours = new Map<string, Promise<unknown>>();
+
+export function corrigerReponse(
+  sessionId: string,
+  participantId: string,
+  points: number,
+): Promise<RevelationQuizz> {
+  // Une correction à la fois par partie : deux touches rapprochées ne se
+  // marchent pas dessus.
+  const avant = correctionsEnCours.get(sessionId) ?? Promise.resolve();
+  const suite = avant.catch(() => undefined).then(() => corrigerInterne(sessionId, participantId, points));
+  correctionsEnCours.set(sessionId, suite);
+  void suite.catch(() => undefined).finally(() => {
+    if (correctionsEnCours.get(sessionId) === suite) correctionsEnCours.delete(sessionId);
+  });
+  return suite;
+}
+
+async function corrigerInterne(
+  sessionId: string,
+  participantId: string,
+  points: number,
+): Promise<RevelationQuizz> {
+  const active = getActiveQuestion(sessionId);
+  const revelation = derniereRevelation(sessionId);
+  if (
+    !active ||
+    active.phase !== 'revealed' ||
+    !revelation ||
+    revelation.question_index !== active.question_index
+  ) {
+    throw new CorrectionErreur('RIEN_A_CORRIGER', "Aucune question révélée à corriger pour l'instant.");
+  }
+  const question = await prisma.question.findUnique({ where: { id: active.question_id } });
+  if (!question) throw new CorrectionErreur('NOT_FOUND', 'Question introuvable', 404);
+  if (!TYPES_CORRIGEABLES.includes(question.type)) {
+    throw new CorrectionErreur('TYPE_NON_CORRIGEABLE', 'Ce jeu ne se corrige pas à la main.');
+  }
+  const possibles = pointsPossibles(lireBareme(question.bareme), question.points);
+  if (!possibles.includes(points)) {
+    throw new CorrectionErreur('POINTS_INVALIDES', `Valeurs possibles : ${possibles.join(', ')}`, 400);
+  }
+  const reponse = active.answers.get(participantId);
+  if (!reponse) throw new CorrectionErreur('SANS_REPONSE', "Ce joueur n'a pas répondu à cette question.", 404);
+  const participant = await prisma.participant.findFirst({
+    where: { id: participantId, session_id: sessionId, is_kicked: false },
+    select: { id: true, pseudo: true, team_id: true },
+  });
+  if (!participant) throw new CorrectionErreur('NOT_FOUND', 'Joueur introuvable', 404);
+
+  await prisma.$transaction([
+    prisma.scoreEvent.deleteMany({
+      where: {
+        session_id: sessionId,
+        participant_id: participantId,
+        session_round_id: null,
+        round_index: active.question_index,
+        type: ScoreEventType.CORRECT_ANSWER,
+      },
+    }),
+    ...(points > 0
+      ? [
+          prisma.scoreEvent.create({
+            data: {
+              session_id: sessionId,
+              session_round_id: null,
+              participant_id: participantId,
+              team_id: participant.team_id ?? null,
+              round_index: active.question_index,
+              type: ScoreEventType.CORRECT_ANSWER,
+              points,
+              answer: reponse.value.slice(0, 200),
+              buzz_time_ms: Math.max(0, reponse.submitted_at_ms - active.started_at_ms),
+              reason: 'correction-animateur',
+            },
+          }),
+        ]
+      : []),
+  ]);
+
+  reponse.score = points;
+  reponse.is_correct = points > 0;
+  type Ligne = {
+    participant_id: string;
+    score: number;
+    is_correct: boolean;
+    answered_at_ms: number;
+    corrige?: boolean;
+    equipe_deja_marque?: boolean;
+  };
+  const lignes = revelation.results as Ligne[];
+  const ligne = lignes.find((l) => l.participant_id === participantId);
+  if (ligne) {
+    ligne.score = points;
+    ligne.is_correct = points > 0;
+    ligne.corrige = true;
+    delete ligne.equipe_deja_marque;
+  }
+  lignes.sort((a, b) => (b.score !== a.score ? b.score - a.score : a.answered_at_ms - b.answered_at_ms));
+  memoriserRevelation(sessionId, revelation);
+  console.info(
+    `[quizz] correction animateur | session=${sessionId} | question=${active.question_index} | joueur=${participant.pseudo} | points=${points}`,
+  );
+  broadcastToSession(sessionId, 'quizz:question_revealed', revelation);
+  broadcastToSession(sessionId, 'scores:invalidated', { reason: 'correction-quiz' });
+  return revelation;
 }

@@ -677,6 +677,32 @@ export async function masterPauseQuiz(
   });
 }
 
+/** feat/quiz-bareme — la console donne ses points à une réponse révélée. */
+export async function corrigerReponseQuizz(
+  sessionId: string,
+  participantId: string,
+  points: number,
+): Promise<void> {
+  await api(`/api/sessions/${encodeURIComponent(sessionId)}/quizz/corriger`, {
+    method: 'POST',
+    body: { participant_id: participantId, points },
+  });
+}
+
+/** feat/quiz-bareme — même correction depuis le téléphone de l'animateur. */
+export async function masterCorrigerReponseQuizz(
+  sessionId: string,
+  token: string,
+  participantId: string,
+  points: number,
+): Promise<void> {
+  await api(`/api/sessions/${encodeURIComponent(sessionId)}/master/quizz/corriger`, {
+    method: 'POST',
+    body: { token, target_participant_id: participantId, points },
+    anonymous: true,
+  });
+}
+
 export async function revealQuestion(sessionId: string): Promise<void> {
   await api(`/api/sessions/${encodeURIComponent(sessionId)}/quizz/reveal-question`, {
     method: 'POST',
