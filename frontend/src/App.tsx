@@ -18,7 +18,6 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { initAuth } from './stores/auth.js';
 import { HomePage } from './pages/HomePage.js';
 import { LoginPage } from './pages/LoginPage.js';
-import { SignupPage } from './pages/SignupPage.js';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage.js';
 import { ResetPasswordPage } from './pages/ResetPasswordPage.js';
 import { AdminLayout } from './pages/admin/AdminLayout.js';
@@ -156,12 +155,29 @@ function App(): JSX.Element {
         <Route path="/screen/apercu" element={<ScreenApercuPage />} />
         {/* feat/telephone-au-style-tv — apercu visuel du telephone joueur, sans partie */}
         <Route path="/play/apercu" element={<PlayApercuPage />} />
-        <Route path="/privacy" element={<PrivacyPage />} />
-        <Route path="/terms" element={<TermsPage />} />
+        {/* Conditions et confidentialité du service : réservées aux comptes
+            connectés depuis la fermeture du site au public (10/12/2026). */}
+        <Route
+          path="/privacy"
+          element={
+            <ProtectedRoute>
+              <PrivacyPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/terms"
+          element={
+            <ProtectedRoute>
+              <TermsPage />
+            </ProtectedRoute>
+          }
+        />
         {/* Compat ancien lien footer landing ("/cgu" historiquement). */}
         <Route path="/cgu" element={<Navigate to="/terms" replace />} />
 
-        <Route path="/auth/signup" element={<SignupPage />} />
+        {/* Inscriptions fermées (Thomas, 10/12/2026) : le site est en développement. */}
+        <Route path="/auth/signup" element={<Navigate to="/" replace />} />
         <Route path="/auth/login" element={<LoginPage />} />
         <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/auth/reset-password" element={<ResetPasswordPage />} />

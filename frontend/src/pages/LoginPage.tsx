@@ -96,13 +96,7 @@ export function LoginPage(): JSX.Element {
 
           <OAuthProviders redirectTo={`${window.location.origin}/admin`} />
 
-          <p className="text-sm text-ink-soft mt-6 text-center">
-            {t('auth.noAccount')}{' '}
-            <Link to="/auth/signup" className="text-spritz-deep hover:underline font-medium">
-              {t('auth.linkSignUp')}
-            </Link>
-          </p>
-          <p className="text-xs text-ink-soft mt-2 text-center">
+          <p className="text-xs text-ink-soft mt-6 text-center">
             <Link to="/auth/forgot-password" className="hover:underline">
               {t('auth.forgotPasswordLink')}
             </Link>

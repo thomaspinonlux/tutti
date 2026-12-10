@@ -293,9 +293,6 @@ export function ReserverPage(): JSX.Element {
             <li>Tes invités scannent le QR code sur la télé et jouent.</li>
           </ol>
           <div className="flex flex-wrap gap-3">
-            <a href="/guide.html?lang=fr" target="_blank" rel="noreferrer">
-              <Button>Lire le mode d’emploi</Button>
-            </a>
             <Link to="/admin">
               <Button variant="secondary">Mon tableau de bord</Button>
             </Link>
@@ -311,18 +308,6 @@ export function ReserverPage(): JSX.Element {
                 <li>Paie par carte : c’est réservé, sans attente.</li>
                 <li>Le jour J, tu lances la partie et tes invités jouent avec leur téléphone.</li>
               </ol>
-              <p className="text-base mt-3">
-                Tout est expliqué dans le{' '}
-                <a
-                  href="/guide.html?lang=fr"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline text-spritz"
-                >
-                  mode d’emploi
-                </a>
-                .
-              </p>
             </Card>
           )}
           <p className="text-base text-white/80 mb-6">

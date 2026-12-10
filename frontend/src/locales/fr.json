@@ -1,4 +1,14 @@
 {
+  "enDev": {
+    "titre": "Plateforme en cours de développement",
+    "texte": "Tutti est une plateforme de jeux et de quiz pour animer des soirées. Elle est en cours de développement et n’est pas ouverte au public. Laissez votre adresse e-mail pour être prévenu de l’ouverture.",
+    "email": "Votre adresse e-mail",
+    "bouton": "Me prévenir",
+    "envoi": "Envoi…",
+    "merci": "Merci, c’est noté. Vous serez prévenu à l’ouverture.",
+    "erreur": "L’envoi n’a pas fonctionné. Réessayez dans un instant.",
+    "mention": "Votre adresse sert uniquement à vous prévenir de l’ouverture. Pour la faire supprimer : contact@tuttiparty.app"
+  },
   "common": {
     "brand": "Tutti",
     "loading": "Chargement…",

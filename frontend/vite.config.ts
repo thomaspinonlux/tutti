@@ -38,9 +38,9 @@ export default defineConfig({
         'icons/*.png',
       ],
       manifest: {
-        name: 'Tutti — Blind test & quiz',
+        name: 'Tutti',
         short_name: 'Tutti',
-        description: 'Le blind test & quiz premium pour vos soirées',
+        description: 'Tutti',
         start_url: '/',
         display: 'standalone',
         orientation: 'any',

@@ -1,4 +1,14 @@
 {
+  "enDev": {
+    "titre": "Platform under development",
+    "texte": "Tutti is a platform of games and quizzes for evenings with friends. It is under development and not open to the public. Leave your email address to be told when it opens.",
+    "email": "Your email address",
+    "bouton": "Keep me posted",
+    "envoi": "Sending…",
+    "merci": "Thank you, noted. You will be told when it opens.",
+    "erreur": "Sending did not work. Please try again in a moment.",
+    "mention": "Your address is only used to tell you when the platform opens. To have it deleted: contact@tuttiparty.app"
+  },
   "common": {
     "brand": "Tutti",
     "loading": "Loading…",

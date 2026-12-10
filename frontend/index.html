@@ -4,82 +4,26 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-    <!-- ==================== CSP (fix/csp-meta-tag-and-cover-fallback) ====================
-         SOURCE UNIQUE de Content-Security-Policy. Précédents fix (PR #63 / #64) passaient
-         par vercel.json `headers` mais s'appliquaient pas instantanément en prod : Vercel
-         CDN edge cache + SW Workbox servaient l'ancien HTML cached avant le déploiement
-         de la nouvelle CSP.
-         Meta tag = embarqué dans le HTML → toujours aligné avec la version SW courante.
-
-         Notes :
-         - 'unsafe-eval' : requis YouTube IFrame (www-widgetapi.js eval interne)
-         - data: dans media-src : silent WAV buffer Safari audio unlock (PreGameStartScreen)
-         - blob: dans media-src + worker-src : MediaRecorder + SW Workbox
-         - api.anthropic.com : génération aliases IA (PR #65 feat/ai-aliases-voice-matching)
-         - tuttiparty.app + wss : backend Railway + Socket.IO
-         - youtube-nocookie.com : privacy-enhanced YouTube IFrame embed mode
-         - Apple Music (MusicKit JS v3) :
-           · script-src  js-cdn.music.apple.com        → chargement du SDK musickit.js
-           · connect-src *.music.apple.com             → Apple Music API + FairPlay/config
-                         *.mzstatic.com                → artwork API + assets
-                         *.apple.com                   → serveur de licences + streaming
-           · media-src   *.mzstatic.com, *.music.apple.com, *.apple.com
-                                                        → flux audio (lecture, pas juste load)
-           · frame-src   *.music.apple.com, *.apple.com → iframes internes MusicKit
-                         (l'authorize() ouvre un popup window.open, non régi par frame-src)
-           · img-src     déjà couvert par le wildcard `https:` (pochettes *.mzstatic.com)
-    -->
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.youtube.com https://www.youtube-nocookie.com https://*.ytimg.com https://www.google.com https://www.gstatic.com https://www.googletagmanager.com https://sdk.scdn.co https://*.scdn.co https://*.spotify.com https://js-cdn.music.apple.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: data: https://*.googlevideo.com https://*.scdn.co https://*.youtube.com https://*.ytimg.com https://*.mzstatic.com https://*.music.apple.com https://*.apple.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.deepgram.com https://api.assemblyai.com https://*.assemblyai.com https://api.anthropic.com https://api.openai.com https://api.spotify.com https://accounts.spotify.com https://*.spotify.com https://www.youtube.com https://*.youtube.com https://www.googleapis.com https://api.tuttiparty.app wss://api.tuttiparty.app https://*.music.apple.com https://*.mzstatic.com https://*.apple.com wss: ws: https:; frame-src 'self' https://*.youtube.com https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com https://accounts.google.com https://sdk.scdn.co https://*.music.apple.com https://*.apple.com; worker-src 'self' blob:; manifest-src 'self'; child-src 'self' blob: https://*.youtube.com"
     />
 
-    <!-- ==================== SEO/GEO META ==================== -->
-    <title>Tutti — Blind test musical &amp; quiz pour soirées privées | Luxembourg</title>
+    <!-- ==================== META ==================== -->
+    <title>Tutti — Plateforme en développement</title>
     <meta
       name="description"
-      content="Tutti : le blind test musical et le quiz pour vos soirées. 119 playlists, plus de 8 400 titres, 27 thèmes de quiz. Les joueurs scannent un QR code, sans installation. À partir de 2,50 € de l’heure. Édité depuis le Luxembourg."
+      content="Tutti est une plateforme de jeux et de quiz en cours de développement. Elle n’est pas ouverte au public."
     />
-    <meta
-      name="keywords"
-      content="blind test musical, quiz soirée, jeu blind test, application blind test, blind test en ligne, quiz multijoueur, jeu de soirée, application quiz, Tutti Tracks, Tutti Quizz, Luxembourg, soirée privée, EVJF, EVG, anniversaire"
-    />
-    <meta name="author" content="Kleos Sàrl" />
-    <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
+    <meta name="robots" content="noindex, nofollow" />
     <meta name="theme-color" content="#0E0D17" />
-    <link rel="canonical" href="https://tuttiparty.app/" />
-
-    <!-- Hreflang -->
-    <link rel="alternate" hreflang="fr" href="https://tuttiparty.app/" />
-    <link rel="alternate" hreflang="en" href="https://tuttiparty.app/?lang=en" />
-    <link rel="alternate" hreflang="x-default" href="https://tuttiparty.app/" />
-
-    <!-- Open Graph -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Tutti" />
-    <meta
-      property="og:title"
-      content="Tutti — Blind test musical &amp; quiz pour soirées privées"
-    />
+    <meta property="og:title" content="Tutti — Plateforme en développement" />
     <meta
       property="og:description"
-      content="Blind test musical et quiz pour vos soirées : 119 playlists, 27 thèmes de quiz. Sans installation côté joueurs. À partir de 2,50 € de l’heure."
+      content="Plateforme de jeux et de quiz en cours de développement."
     />
-    <meta property="og:url" content="https://tuttiparty.app/" />
-    <meta property="og:image" content="https://tuttiparty.app/og-image.jpg" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:locale" content="fr_FR" />
-    <meta property="og:locale:alternate" content="en_US" />
-
-    <!-- Twitter Card -->
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Tutti — Blind test &amp; More" />
-    <meta
-      name="twitter:description"
-      content="Le blind test musical et le quiz premium pour vos soirées. 119 playlists prêtes à jouer."
-    />
-    <meta name="twitter:image" content="https://tuttiparty.app/og-image.jpg" />
 
     <!-- ==================== FAVICONS ==================== -->
     <link rel="icon" type="image/svg+xml" href="/logo-monogram-dark.svg" />
@@ -124,146 +68,6 @@
       rel="stylesheet"
     />
 
-    <!-- ==================== SCHEMA.ORG JSON-LD ==================== -->
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@graph": [
-          {
-            "@type": "Organization",
-            "@id": "https://tuttiparty.app/#organization",
-            "name": "Kleos Sàrl",
-            "alternateName": "Tutti",
-            "url": "https://tuttiparty.app/",
-            "logo": {
-              "@type": "ImageObject",
-              "url": "https://tuttiparty.app/logo-wordmark-dark.svg",
-              "width": 720,
-              "height": 280
-            },
-            "address": {
-              "@type": "PostalAddress",
-              "streetAddress": "1 rue de Chiny",
-              "postalCode": "L-1334",
-              "addressLocality": "Luxembourg",
-              "addressCountry": "LU"
-            },
-            "email": "contact@tuttiparty.app",
-            "identifier": "RCS B185164",
-            "founder": {
-              "@type": "Person",
-              "name": "Thomas Pinon",
-              "jobTitle": "Administrateur délégué"
-            }
-          },
-          {
-            "@type": "WebSite",
-            "@id": "https://tuttiparty.app/#website",
-            "url": "https://tuttiparty.app/",
-            "name": "Tutti",
-            "description": "Plateforme de blind test musical et de quiz multimédia pour soirées privées",
-            "publisher": { "@id": "https://tuttiparty.app/#organization" },
-            "inLanguage": ["fr-FR", "en-US"]
-          },
-          {
-            "@type": "SoftwareApplication",
-            "@id": "https://tuttiparty.app/#tracks",
-            "name": "Tutti Tracks",
-            "applicationCategory": "GameApplication",
-            "operatingSystem": "Web",
-            "description": "Blind test musical multi-joueurs : 119 playlists, plus de 8 400 titres. Réponse à la voix ou au texte. Sans installation côté joueurs.",
-            "url": "https://tuttiparty.app/",
-            "offers": {
-              "@type": "AggregateOffer",
-              "priceCurrency": "EUR",
-              "lowPrice": "2.50",
-              "highPrice": "15.00",
-              "offerCount": "4",
-              "availability": "https://schema.org/InStock"
-            },
-            "featureList": [
-              "Multi-joueurs en temps réel",
-              "119 playlists officielles, plus de 8 400 titres",
-              "Reconnaissance vocale Whisper",
-              "Pas d'application à installer pour les joueurs",
-              "Interface en français et en anglais",
-              "Bibliothèque de playlists officielles Tutti",
-              "Création de playlists personnalisées"
-            ]
-          },
-          {
-            "@type": "SoftwareApplication",
-            "@id": "https://tuttiparty.app/#quizz",
-            "name": "Tutti Quizz",
-            "applicationCategory": "GameApplication",
-            "operatingSystem": "Web",
-            "description": "Quiz multimédia multi-joueurs avec QCM, vrai/faux, réponse libre et estimations. Bibliothèque officielle multilingue ou questions personnalisées.",
-            "url": "https://tuttiparty.app/",
-            "offers": {
-              "@type": "AggregateOffer",
-              "priceCurrency": "EUR",
-              "lowPrice": "2.50",
-              "highPrice": "15.00",
-              "offerCount": "4",
-              "availability": "https://schema.org/InStock"
-            },
-            "featureList": [
-              "QCM, vrai/faux, réponse libre, estimations",
-              "Bibliothèque officielle multilingue",
-              "Création de quiz personnalisés",
-              "Multi-joueurs en temps réel",
-              "Pas d'application à installer pour les joueurs"
-            ]
-          },
-          {
-            "@type": "FAQPage",
-            "@id": "https://tuttiparty.app/#faq",
-            "mainEntity": [
-              {
-                "@type": "Question",
-                "name": "Qu'est-ce que Tutti ?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Tutti est une plateforme premium éditée depuis le Luxembourg par Kleos Sàrl, qui propose deux produits pour vos soirées privées : Tutti Tracks (blind test musical) et Tutti Quizz (quiz multimédia multi-formats). Les joueurs rejoignent la partie en scannant un QR code, sans installer d'application."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Faut-il un abonnement musical ?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Non. Avec le compte fourni par Tutti, on s'occupe de la musique : tu réserves ton créneau et tu joues. Les joueurs n'ont besoin d'aucun compte."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Mes invités doivent-ils créer un compte ou installer une application ?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Non. Les joueurs scannent simplement le QR code affiché sur l'écran TV avec leur téléphone, choisissent un pseudo, et rejoignent la partie. Aucune installation, aucun compte, aucune donnée personnelle exigée."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Quelles sont les sources de contenu pour Tutti Tracks et Tutti Quizz ?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Pour Tutti Tracks : la bibliothèque officielle Tutti, 119 playlists classées par époque, par genre et par thème, soit plus de 8 400 titres, ou tes propres listes. Pour Tutti Quizz : la bibliothèque officielle (packs multilingues prêts à jouer) ou tes quiz personnalisés en QCM, vrai/faux, réponse libre et estimation."
-                }
-              },
-              {
-                "@type": "Question",
-                "name": "Combien coûte Tutti ?",
-                "acceptedAnswer": {
-                  "@type": "Answer",
-                  "text": "Tu réserves un créneau à l'heure, au prorata des minutes : 8 € de l'heure en semaine et 15 € le vendredi et le samedi à partir de 18 h avec le compte fourni par Tutti. Offre de lancement : −50 % jusqu'au 31 octobre 2026. Aucun abonnement, paiement par carte via Stripe."
-                }
-              }
-            ]
-          }
-        ]
-      }
-    </script>
   </head>
   <body>
     <div id="root"></div>
