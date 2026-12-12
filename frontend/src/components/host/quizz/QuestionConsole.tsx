@@ -9,6 +9,7 @@
  */
 
 import { aUnExtrait } from '../../../lib/useExtraitQuiz.js';
+import { imageDeLaQuestion } from '../../../lib/imageQuestion.js';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { tempsRestantMs } from '../../../lib/quizPause.js';
@@ -236,6 +237,18 @@ export function QuestionConsole({
               </p>
             )}
           </Card>
+
+          {/* feat/quiz-photo — la photo de la question. */}
+          {imageDeLaQuestion(state) && (
+            <img
+              src={imageDeLaQuestion(state) ?? undefined}
+              alt=""
+              className={`mb-4 mx-auto max-w-full object-contain rounded-xl ${
+                xl ? 'max-h-[40vh]' : 'max-h-[26vh]'
+              }`}
+              data-testid="console-photo"
+            />
+          )}
 
           {/* feat/quiz-question-media — embed YouTube (audio caché / video visible) */}
           {state.media_youtube_id &&

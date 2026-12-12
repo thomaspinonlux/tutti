@@ -11,6 +11,7 @@
  */
 
 import { aUnExtrait } from '../../../lib/useExtraitQuiz.js';
+import { imageDeLaQuestion } from '../../../lib/imageQuestion.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Socket } from 'socket.io-client';
@@ -456,6 +457,17 @@ function QuestionHeader({ question }: { question: CurrentQuestionState }): JSX.E
       <p className="font-display text-2xl leading-tight whitespace-pre-line">{question.text}</p>
       {question.text_alt && (
         <p className="font-editorial italic text-base text-ink-soft mt-1">{question.text_alt}</p>
+      )}
+      {/* feat/quiz-photo — la photo de la question, aussi sur le téléphone. Sa
+          hauteur suit celle de l'écran : sur un petit téléphone elle rétrécit
+          (84 px au moins) pour que les réponses restent visibles sans défiler. */}
+      {imageDeLaQuestion(question) && (
+        <img
+          src={imageDeLaQuestion(question) ?? undefined}
+          alt=""
+          className="mt-3 mx-auto max-w-full object-contain rounded-xl max-h-[clamp(84px,calc(100vh-570px),30vh)] supports-[height:100dvh]:max-h-[clamp(84px,calc(100dvh-570px),30dvh)]"
+          data-testid="tel-photo"
+        />
       )}
     </Card>
   );

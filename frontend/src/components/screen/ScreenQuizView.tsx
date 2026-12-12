@@ -20,6 +20,7 @@ import { JoinQrCorner } from '../host/JoinQrCorner.js';
 import { tempsRestantMs } from '../../lib/quizPause.js';
 import { aUnExtrait } from '../../lib/useExtraitQuiz.js';
 import { Rang, Icone } from '../ui/Icone.js';
+import { imageDeLaQuestion } from '../../lib/imageQuestion.js';
 
 export interface QuizTvReveal {
   reveal: { answer: string; answer_alt?: string };
@@ -239,6 +240,115 @@ export function ScreenQuizView({
             </ul>
           </AutoScrollList>
         )}
+      </div>
+    );
+  }
+
+  // feat/quiz-photo — question avec une photo : la photo d'un côté, la question
+  // et les choix de l'autre (l'une sous l'autre sur un écran en portrait). Tout
+  // tient dans l'écran : rien ne défile.
+  const image = imageDeLaQuestion(question);
+  if (image) {
+    return (
+      <div
+        className="h-screen overflow-hidden bg-gradient-to-b from-[#0E0D17] to-[#181628] text-white flex flex-col p-6 lg:p-8 gap-4"
+        data-testid="tv-quiz-photo"
+      >
+        <div className="flex items-center justify-between gap-4 shrink-0">
+          <p className="font-mono text-lg uppercase tracking-[0.25em] text-white/60 min-w-0 truncate">
+            {question.category ?? 'Quiz'} ·{' '}
+            {question.numero_manche && question.total_manche
+              ? t('hostQuizz.questionSur', { n: question.numero_manche, total: question.total_manche })
+              : t('quizTheme.tvQuestion', { n: question.question_index + 1 })}
+          </p>
+          {question.en_pause && !revele && (
+            <p className="rounded-full border-2 border-[#ffe600] px-4 py-1 font-display text-2xl text-[#ffe600] shrink-0">
+              {t('hostQuizz.enPause')}
+            </p>
+          )}
+          {!revele && (
+            <p
+              className="font-display text-6xl tabular-nums shrink-0"
+              style={{ color: restant <= 5 ? CORAIL : 'white' }}
+            >
+              {question.en_pause && <Icone nom="pause" />} {restant}
+            </p>
+          )}
+        </div>
+        <div className="flex-1 min-h-0 flex flex-col landscape:flex-row gap-6 lg:gap-10">
+          <div className="min-h-0 min-w-0 flex flex-col items-center gap-3 h-[45%] landscape:h-auto landscape:w-1/2">
+            <div className="flex-1 min-h-0 w-full flex items-center justify-center">
+              <img
+                src={image}
+                alt=""
+                className="max-h-full max-w-full object-contain rounded-2xl border-2 border-white/15"
+                data-testid="tv-photo"
+              />
+            </div>
+            <JoinQrCorner joinCode={joinCode} size={84} className="shrink-0" />
+          </div>
+          <div className="min-h-0 min-w-0 flex-1 flex flex-col justify-center gap-4 overflow-hidden">
+            <h1
+              className={`font-display leading-tight text-center whitespace-pre-line [overflow-wrap:anywhere] ${
+                question.text.length > 60 ? 'text-3xl lg:text-4xl' : 'text-4xl lg:text-5xl'
+              }`}
+            >
+              {question.text}
+            </h1>
+            {choix.length > 0 ? (
+              <ul className="grid gap-3 grid-cols-1 w-full">
+                {choix.map((c, i) => {
+                  const estBonne = revele && bonne === c;
+                  return (
+                    <li
+                      key={i}
+                      className={[
+                        'rounded-2xl border-2 px-5 py-3 text-2xl lg:text-3xl font-semibold flex items-center gap-4 min-w-0',
+                        estBonne
+                          ? 'border-[#00E5A3] bg-[#00E5A3]/25'
+                          : revele
+                            ? 'border-white/10 bg-white/[0.03] text-white/40'
+                            : 'border-white/15 bg-white/[0.06]',
+                      ].join(' ')}
+                    >
+                      {question.type === 'MCQ' && (
+                        <span className="font-mono text-2xl" style={{ color: CORAIL }}>
+                          {LETTRES[i]}
+                        </span>
+                      )}
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{c}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              !revele && (
+                <p className="font-editorial italic text-2xl text-white/60 text-center">
+                  {t('quizTheme.tvAnswerOnPhone')}
+                </p>
+              )
+            )}
+            {revele && (
+              <div className="text-center">
+                {choix.length === 0 && bonne && (
+                  <p className="font-display text-4xl mb-2 [overflow-wrap:anywhere]" style={{ color: '#00E5A3' }}>
+                    {bonne}
+                  </p>
+                )}
+                <p className="font-mono text-lg lg:text-xl text-white/70 [overflow-wrap:anywhere]">
+                  {gagnants.length === 0
+                    ? t('quizTheme.tvNobody')
+                    : t('quizTheme.tvFoundBy', {
+                        names: `${gagnants
+                          .slice(0, 8)
+                          .map((g) => g.pseudo)
+                          .join(', ')}${gagnants.length > 8 ? ` +${gagnants.length - 8}` : ''}`,
+                      })}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     );
   }
