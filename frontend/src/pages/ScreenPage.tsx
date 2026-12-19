@@ -704,6 +704,45 @@ function ScreenIdleView(): JSX.Element {
   );
 }
 
+/** Taille de la fenêtre, suivie au redimensionnement (rotation, plein écran). */
+function useTailleEcran(): { l: number; h: number } {
+  const [taille, setTaille] = useState(() => ({ l: window.innerWidth, h: window.innerHeight }));
+  useEffect(() => {
+    const maj = (): void => setTaille({ l: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', maj);
+    return () => window.removeEventListener('resize', maj);
+  }, []);
+  return taille;
+}
+
+/**
+ * fix/qr-trop-bas-salle-pleine — la liste des joueurs s'adapte à leur nombre.
+ * Plus il y a de monde, plus il y a de colonnes et plus les étiquettes sont
+ * compactes : cinquante prénoms tiennent sur un écran sans rien pousser.
+ */
+function grilleJoueurs(n: number): { colonnes: string; puce: string; pastille: string | null } {
+  if (n <= 10) {
+    return {
+      colonnes: 'grid-cols-2',
+      puce: 'px-4 py-3 text-xl lg:text-2xl gap-3',
+      pastille: 'w-9 h-9 text-base',
+    };
+  }
+  if (n <= 24) {
+    return {
+      colonnes: 'grid-cols-2 lg:grid-cols-3',
+      puce: 'px-3 py-2.5 text-lg lg:text-xl gap-2.5',
+      pastille: 'w-8 h-8 text-sm',
+    };
+  }
+  // Salle pleine : la pastille décorative cède sa place au prénom.
+  return {
+    colonnes: 'grid-cols-3 lg:grid-cols-4',
+    puce: `px-3 ${n <= 40 ? 'py-1.5' : 'py-1'} text-base lg:text-lg`,
+    pastille: null,
+  };
+}
+
 function ScreenLobbyView({
   joinCode,
   sessionName,
@@ -718,31 +757,48 @@ function ScreenLobbyView({
 }): JSX.Element {
   const { t } = useTranslation();
   const url = `${getShareableOrigin()}/play?session=${joinCode}`;
+  const { l, h } = useTailleEcran();
+  // fix/qr-trop-bas-salle-pleine — LE QR CODE NE BOUGE PLUS.
+  // L'écran avait une hauteur libre : cinquante joueurs allongeaient la page
+  // bien au-delà de la TV, et le QR code, centré dans cette page trop haute,
+  // partait sous le bord de l'écran — plus personne ne pouvait rejoindre.
+  // L'écran est maintenant borné à la hauteur de la TV : le QR code garde sa
+  // place quel que soit le nombre de joueurs, et c'est la liste qui s'adapte
+  // (colonnes, puis défilement automatique si elle dépasse encore).
+  const cote = l >= 1024;
+  const tailleQr = Math.round(Math.max(120, Math.min(320, h * (cote ? 0.29 : 0.17))));
+  const grille = grilleJoueurs(players.length);
   return (
-    <div className="min-h-screen flex flex-col bg-gradient-to-b from-[#0E0D17] to-[#181628] text-white">
+    <div
+      data-testid="tv-lobby"
+      className="h-screen overflow-hidden flex flex-col bg-gradient-to-b from-[#0E0D17] to-[#181628] text-white"
+    >
       <MultiColorBar height="md" />
-      <main className="flex-1 grid lg:grid-cols-2 gap-10 p-10 items-center max-w-7xl mx-auto w-full">
-        <div className="text-center">
-          <p className="font-mono text-sm uppercase tracking-[0.3em] mb-3 text-[#FF3366]">
+      <main className="flex-1 min-h-0 flex flex-col lg:flex-row gap-5 lg:gap-10 px-6 lg:px-10 py-4 lg:py-6 max-w-[1700px] mx-auto w-full">
+        <section className="shrink-0 lg:w-[36%] flex flex-col items-center justify-center text-center">
+          <p className="font-mono text-sm uppercase tracking-[0.3em] mb-2 text-[#FF3366]">
             {quiz ? t('screen.lobbyEyebrowQuiz') : t('screen.lobbyEyebrow')}
           </p>
-          <h1 className="font-display text-6xl lg:text-7xl leading-none mb-8 text-white">
+          <h1 className="font-display text-[clamp(1.9rem,6.5vh,4.5rem)] leading-none mb-[2.2vh] text-white line-clamp-2 [text-wrap:balance]">
             {sessionName ?? t('common.brand')}
           </h1>
-          <div className="inline-block rounded-3xl bg-[#1C1C26] border border-white/10 p-6 shadow-[0_20px_60px_rgba(0,0,0,0.5)]">
-            <p className="font-mono text-xs uppercase tracking-[0.25em] text-[#A5A1B8] mb-3">
+          <div
+            data-testid="tv-lobby-qr"
+            className="inline-block rounded-3xl bg-[#1C1C26] border border-white/10 px-5 py-4 shadow-[0_20px_60px_rgba(0,0,0,0.5)]"
+          >
+            <p className="font-mono text-xs uppercase tracking-[0.25em] text-[#A5A1B8] mb-2">
               {t('screen.scanToJoin')}
             </p>
-            <div className="rounded-2xl bg-white p-3 inline-block">
-              <QRCode value={url} size={240} />
+            <div className="rounded-2xl bg-white p-2 inline-block leading-[0]">
+              <QRCode value={url} size={tailleQr} className="!p-0 !border-0 !shadow-none" />
             </div>
-            <p className="font-mono text-4xl font-bold tracking-[0.3em] text-white mt-4">
+            <p className="font-mono text-[clamp(1.4rem,3.6vh,2.25rem)] font-bold tracking-[0.3em] text-white mt-2 leading-tight">
               {joinCode}
             </p>
           </div>
-        </div>
-        <div className="text-center">
-          <p className="font-mono text-sm uppercase tracking-[0.25em] text-[#A5A1B8] mb-4">
+        </section>
+        <section className="flex-1 min-h-0 min-w-0 flex flex-col text-center lg:justify-center">
+          <p className="shrink-0 font-mono text-sm lg:text-base uppercase tracking-[0.25em] text-[#A5A1B8] mb-3">
             {t('screen.playersConnected', { count: players.length })}
           </p>
           {players.length === 0 ? (
@@ -750,31 +806,43 @@ function ScreenLobbyView({
               {quiz ? t('screen.lobbyWaitingQuiz') : t('screen.lobbyWaiting')}
             </p>
           ) : (
-            <ul className="grid grid-cols-2 gap-3 max-w-xl mx-auto">
-              {players.map((p) => (
-                <li
-                  key={p.id}
-                  className="px-4 py-3 rounded-2xl bg-white/[0.06] border border-white/10 font-bold text-xl lg:text-2xl text-white animate-pop-in flex items-center gap-3"
-                >
-                  <span
-                    aria-hidden
-                    className="w-9 h-9 rounded-full flex items-center justify-center font-display text-base shrink-0 text-[#0E0D17]"
-                    style={{ backgroundColor: '#FF3366' }}
+            <AutoScrollList className="min-h-0">
+              <ul data-testid="tv-lobby-joueurs" className={`grid ${grille.colonnes} gap-2 lg:gap-2.5`}>
+                {players.map((p) => (
+                  <li
+                    key={p.id}
+                    className={`${grille.puce} min-w-0 rounded-2xl bg-white/[0.06] border border-white/10 font-bold text-white animate-pop-in flex items-center`}
                   >
-                    {p.pseudo.charAt(0).toUpperCase()}
-                  </span>
-                  <span className="break-words line-clamp-2">{p.pseudo}</span>
-                </li>
-              ))}
-            </ul>
+                    {grille.pastille && (
+                      <span
+                        aria-hidden
+                        className={`${grille.pastille} rounded-full flex items-center justify-center font-display shrink-0 text-[#0E0D17]`}
+                        style={{ backgroundColor: '#FF3366' }}
+                      >
+                        {p.pseudo.charAt(0).toUpperCase()}
+                      </span>
+                    )}
+                    <span
+                      className={
+                        grille.pastille
+                          ? 'min-w-0 break-words line-clamp-2 text-left'
+                          : 'min-w-0 flex-1 break-words line-clamp-2 leading-tight'
+                      }
+                    >
+                      {p.pseudo}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </AutoScrollList>
           )}
-        </div>
+        </section>
       </main>
       {/* feat/tv-playlist-carousel — carrousel des playlists disponibles
-          en lobby. Auto-rotation 6s, fait découvrir le catalogue aux
-          joueurs avant le lancement. Charge via session.short_code (public,
-          pas d'auth requise). */}
-      {!quiz && <LobbyPlaylistCarousel shortCode={joinCode} />}
+          en lobby. Fait découvrir le catalogue aux joueurs avant le
+          lancement. Charge via session.short_code (public, pas d'auth
+          requise). */}
+      {!quiz && <LobbyPlaylistCarousel shortCode={joinCode} largeur={l} />}
       <MultiColorBar height="md" />
     </div>
   );
@@ -941,11 +1009,13 @@ function ScreenPlaylistGridView({
       if (el) {
         const card = el.firstElementChild as HTMLElement | null;
         if (card) {
-          const cardW = card.offsetWidth + RAIL_GAP;
-          // fix/bandeau-playlists-trop-petit — on centre sur la LARGEUR DE LA
-          // CARTE, pas sur « carte + espacement » : l'ancien calcul decalait
-          // tout le bandeau d'un demi-espacement vers la gauche.
-          targetRef.current = -(focusIndex * cardW) - card.offsetWidth / 2;
+          // fix/playlists-trop-basses — ON LIT LA POSITION DE LA CARTE VISÉE.
+          // L'ancien calcul multipliait le rang par une largeur ARRONDIE au
+          // pixel : l'erreur s'ajoutait carte après carte, et la centième
+          // playlist du catalogue arrivait décalée de plusieurs dizaines de
+          // pixels. La position réelle de la carte, elle, ne dérive pas.
+          const cible = (el.children[focusIndex] as HTMLElement | undefined) ?? card;
+          targetRef.current = -(cible.offsetLeft + cible.offsetWidth / 2);
           posRef.current += (targetRef.current - posRef.current) * (reduce ? 1 : 0.18);
           if (Math.abs(targetRef.current - posRef.current) < 0.4) {
             posRef.current = targetRef.current;
@@ -974,39 +1044,44 @@ function ScreenPlaylistGridView({
   const current = items[focusIndex] ?? null;
 
   return (
-    <div className="relative flex h-screen flex-col overflow-hidden bg-[#0E0D17] text-white">
+    <div
+      data-testid="tv-selection"
+      className="relative flex h-screen flex-col overflow-hidden bg-[#0E0D17] text-white"
+    >
       <MultiColorBar height="md" />
-      {/* fix/affichage-trop-bas — L ENTETE MANGEAIT LE HAUT DE L ECRAN.
-          La grille est centree dans la zone RESTANTE : plus l entete est
-          haute, plus les cartes descendent. Sur une TV regardee de loin, la
-          rangee finissait dans le tiers bas de l ecran. Entete resserree et
-          titre ramene a une taille lisible sans etre monumentale. */}
-      <header className="flex shrink-0 items-baseline justify-between px-12 pb-1 pt-2">
-        <div>
-          <p
-            className="mb-1 font-mono text-[11px] uppercase tracking-[0.3em]"
-            style={{ color: TV_CORAL }}
-          >
-            {t('screen.playlistSelection.eyebrow')}
-          </p>
-          <h1 className="font-display text-5xl leading-none text-white">
-            {current ? current.name : t('screen.playlistSelection.gridTitle')}
-          </h1>
-        </div>
+      {/* fix/playlists-trop-basses — UNE SEULE LIGNE D'ENTÊTE.
+          Le nom de la playlist était écrit deux fois (en titre, puis sous la
+          pochette) et le titre prenait le haut de l'écran. Il vit désormais
+          dans la carte, en grand, sous sa pochette : toute la hauteur revient
+          à la playlist présentée. */}
+      <header className="flex shrink-0 items-baseline justify-between gap-6 px-8 pb-1 pt-3 lg:px-12">
+        <p
+          className="font-mono text-[clamp(12px,1.7vh,17px)] uppercase tracking-[0.3em]"
+          style={{ color: TV_CORAL }}
+        >
+          {t('screen.playlistSelection.eyebrow')}
+        </p>
         {current && (
-          <span className="font-mono text-[11px] uppercase tracking-[0.28em] text-white/45">
+          <span className="truncate font-mono text-[clamp(12px,1.7vh,17px)] uppercase tracking-[0.28em] text-white/55">
             {current.section}
           </span>
         )}
       </header>
 
-      <div className="relative flex-1 overflow-hidden">
+      <div className="relative min-h-0 flex-1 overflow-hidden">
         {categories === null ? (
           <p className="px-12 font-mono text-white/45">{t('common.loading')}</p>
         ) : (
+          /* fix/playlists-trop-basses — LE BANDEAU N'ÉTAIT PAS CENTRÉ.
+             La glissade écrit `transform: translateX(…)` sur ce bloc, ce qui
+             effaçait le décalage vertical posé par la classe de centrage : le
+             HAUT des cartes se retrouvait au milieu de l'écran, tout
+             l'ensemble dans la moitié basse, le bas rogné. Le centrage
+             vertical passe par la mise en page (hauteur pleine + alignement),
+             que la glissade ne touche pas. */
           <div
             ref={trackRef}
-            className="absolute left-1/2 top-1/2 flex -translate-y-1/2 items-stretch"
+            className="absolute left-1/2 top-0 flex h-full items-center pb-[1.5vh]"
             style={{ gap: RAIL_GAP }}
           >
             {items.map((it, i) => {
@@ -1014,27 +1089,23 @@ function ScreenPlaylistGridView({
               return (
                 <article
                   key={it.id}
-                  /* fix/bandeau-playlists-trop-petit — cartes agrandies et
-                     centrees : sur une TV regardee de loin, 19vw plafonne a
-                     300 px occupait un quart de l'ecran et le titre etait
-                     illisible depuis la salle. */
-                  /* fix/affichage-trop-bas — la carte etait dimensionnee en
-                     LARGEUR seulement (26vw). Sur un ecran large, la pochette
-                     carree faisait donc jusqu a 520 px de HAUT, et carte +
-                     texte depassaient la zone disponible : le bas etait
-                     rogne et l ensemble paraissait tasse vers le bas. La
-                     largeur est desormais bornee AUSSI par la hauteur de
-                     l ecran. */
-                  className="flex w-[min(26vw,34vh)] min-w-[240px] max-w-[520px] shrink-0 flex-col gap-3 rounded-[24px] border p-5 transition-[opacity,background-color,border-color,transform] duration-[420ms]"
+                  data-testid={on ? 'tv-carte-active' : undefined}
+                  /* fix/playlists-trop-basses — carte bornée par la largeur ET
+                     la hauteur de l'écran : la pochette occupe la moitié de
+                     la hauteur sans que le texte sorte par le bas. Toutes les
+                     cartes ont la même hauteur (deux lignes de nom réservées) :
+                     rien ne saute quand on passe de l'une à l'autre. */
+                  className="flex w-[min(38vw,57vh)] min-w-[220px] shrink-0 flex-col rounded-[26px] border p-[clamp(12px,2vh,22px)] transition-[opacity,background-color,border-color,transform,box-shadow] duration-[420ms] portrait:w-[min(64vw,44vh)]"
                   style={{
-                    opacity: on ? 1 : 0.38,
-                    transform: on ? 'scale(1.06)' : 'scale(0.92)',
-                    backgroundColor: on ? 'rgba(255,51,102,0.13)' : 'rgba(245,239,224,0.05)',
-                    borderColor: on ? 'rgba(255,51,102,0.52)' : 'rgba(245,239,224,0.10)',
+                    opacity: on ? 1 : 0.4,
+                    transform: on ? 'scale(1.04)' : 'scale(0.86)',
+                    backgroundColor: on ? 'rgba(255,51,102,0.14)' : 'rgba(245,239,224,0.05)',
+                    borderColor: on ? 'rgba(255,51,102,0.60)' : 'rgba(245,239,224,0.10)',
+                    boxShadow: on ? '0 30px 90px rgba(255,51,102,0.22)' : 'none',
                   }}
                 >
                   <div
-                    className="aspect-square w-full overflow-hidden rounded-[14px] ring-1 ring-white/10"
+                    className="aspect-square w-full overflow-hidden rounded-[16px] ring-1 ring-white/10"
                     style={{
                       backgroundColor: '#181628',
                       backgroundImage: it.cover ? `url(${it.cover})` : undefined,
@@ -1042,14 +1113,11 @@ function ScreenPlaylistGridView({
                       backgroundPosition: 'center',
                     }}
                   />
-                  <p
-                    className="font-display leading-tight text-white"
-                    style={{ fontSize: on ? '2.1rem' : '1.6rem' }}
-                  >
+                  <p className="mt-[1.6vh] line-clamp-2 min-h-[2.24em] font-display text-[clamp(1.6rem,4.3vh,3.25rem)] leading-[1.12] text-white [text-wrap:balance]">
                     {it.name}
                   </p>
-                  <p className="font-mono text-[15px] uppercase tracking-[0.16em] text-white/60">
-                    {it.count} {t('screen.playlistSelection.tracks', { defaultValue: 'titres' })}
+                  <p className="mt-[1vh] truncate font-mono text-[clamp(13px,1.9vh,20px)] uppercase tracking-[0.16em] text-white/65">
+                    {t('screen.playlistSelection.tracks', { n: it.count })}
                     {it.levelLabel ? ` · ${it.levelLabel}` : ''}
                   </p>
                 </article>
@@ -1059,18 +1127,32 @@ function ScreenPlaylistGridView({
         )}
       </div>
 
-      <div className="flex shrink-0 items-center justify-center gap-3 px-12 pb-4">
-        {items.map((it, i) => (
-          <span
-            key={it.id}
-            aria-hidden
-            className="h-1.5 rounded-full transition-all duration-300"
-            style={{
-              width: i === focusIndex ? 26 : 6,
-              backgroundColor: i === focusIndex ? TV_CORAL : 'rgba(245,239,224,0.22)',
-            }}
-          />
-        ))}
+      {/* Repère de position. Un point par carte tant qu'ils tiennent à
+          l'écran ; au-delà (le catalogue entier), une jauge. */}
+      <div className="flex h-7 shrink-0 items-center justify-center gap-3 px-12 pb-3">
+        {items.length <= 20 ? (
+          items.map((it, i) => (
+            <span
+              key={it.id}
+              aria-hidden
+              className="h-1.5 rounded-full transition-all duration-300"
+              style={{
+                width: i === focusIndex ? 26 : 6,
+                backgroundColor: i === focusIndex ? TV_CORAL : 'rgba(245,239,224,0.22)',
+              }}
+            />
+          ))
+        ) : (
+          <span aria-hidden className="block h-1.5 w-[min(40vw,420px)] overflow-hidden rounded-full bg-white/15">
+            <span
+              className="block h-full rounded-full transition-[width] duration-300"
+              style={{
+                width: `${((focusIndex + 1) / items.length) * 100}%`,
+                backgroundColor: TV_CORAL,
+              }}
+            />
+          </span>
+        )}
       </div>
 
       <MultiColorBar height="md" />
@@ -1475,12 +1557,16 @@ function FloatingNote({
 /**
  * feat/tv-playlist-carousel — carrousel auto-rotation des playlists
  * officielles dispos. Charge le catalogue public scoped par session, affiche
- * 1 playlist en grand toutes les 6s avec dots indicateurs.
+ * deux à quatre playlists côte à côte et change de page toutes les 6s.
  *
  * Pas de navigation manuelle V1 — c'est purement décoratif/informatif sur la TV.
  * Les joueurs choisissent via leur smartphone (PlayPage ProposePlaylistButton).
  */
-function LobbyPlaylistCarousel(props: { shortCode: string }): JSX.Element | null {
+function LobbyPlaylistCarousel(props: {
+  shortCode: string;
+  /** Largeur de l'écran : fixe le nombre de playlists montrées à la fois. */
+  largeur: number;
+}): JSX.Element | null {
   const { i18n } = useTranslation();
   const [playlists, setPlaylists] = useState<
     Array<{
@@ -1529,67 +1615,86 @@ function LobbyPlaylistCarousel(props: { shortCode: string }): JSX.Element | null
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.shortCode, i18n.language]);
 
+  // feat/playlists-bien-visibles — PLUSIEURS PLAYLISTS À LA FOIS, EN GRAND.
+  // Le bandeau n'en montrait qu'une, avec une petite pochette et beaucoup de
+  // vide autour : de la salle, on ne lisait rien. Il en présente maintenant
+  // deux à quatre côte à côte selon la largeur de l'écran, pochette et nom en
+  // grand, et tourne par pages.
+  const parPage = props.largeur >= 1700 ? 4 : props.largeur >= 1000 ? 3 : 2;
+  const pages = Math.ceil(playlists.length / parPage);
   useEffect(() => {
-    if (playlists.length < 2) return;
-    const id = window.setInterval(() => setIdx((i) => (i + 1) % playlists.length), 6000);
+    if (pages < 2) return;
+    const id = window.setInterval(() => setIdx((i) => i + 1), 6000);
     return () => window.clearInterval(id);
-  }, [playlists.length]);
+  }, [pages]);
 
   if (playlists.length === 0) return null;
-  const current = playlists[idx]!;
+  const page = idx % pages;
+  // La dernière page est complétée par le début de la liste : jamais de trou.
+  const visibles = Array.from(
+    { length: Math.min(parPage, playlists.length) },
+    (_, k) => playlists[(page * parPage + k) % playlists.length]!,
+  );
 
   return (
-    <section className="border-t border-white/10 bg-[#12111d] py-6 px-8">
-      <p
-        className="font-mono text-xs uppercase tracking-[0.3em] text-center mb-4"
-        style={{ color: '#FF3366' }}
-      >
-        Playlists disponibles
-      </p>
-      <div className="max-w-4xl mx-auto flex items-center gap-6 animate-fade-in" key={current.id}>
-        {/* feat/tv-carousel-polish — cover mosaïque 2×2 si dispo, sinon
-            fallback texte uniquement (cf. plus bas). */}
-        {current.cover_url && (
-          <div className="w-32 h-32 lg:w-40 lg:h-40 shrink-0 border border-white/10 rounded-lg overflow-hidden shadow-[0_10px_30px_rgba(0,0,0,0.5)]">
-            <img
-              src={current.cover_url}
-              alt=""
-              aria-hidden
-              loading="lazy"
-              className="w-full h-full object-cover"
-              onError={(e) => {
-                // 404 NO_COVERS → masque l'image, garde le layout texte
-                (e.currentTarget as HTMLImageElement).style.display = 'none';
+    <section
+      data-testid="tv-lobby-playlists"
+      className="shrink-0 border-t border-white/10 bg-[#12111d] px-6 pb-[1.6vh] pt-[1.4vh] lg:px-10"
+    >
+      <div className="mb-[1.2vh] flex items-center justify-between gap-4">
+        <p
+          className="font-mono text-[clamp(11px,1.6vh,15px)] uppercase tracking-[0.3em]"
+          style={{ color: '#FF3366' }}
+        >
+          Playlists disponibles
+        </p>
+        <div className="flex gap-1.5" aria-hidden>
+          {Array.from({ length: pages }, (_, i) => (
+            <span
+              key={i}
+              className="h-1.5 rounded transition-all"
+              style={{
+                width: i === page ? '1.5rem' : '0.375rem',
+                backgroundColor: i === page ? '#FF3366' : '#ffffff30',
               }}
             />
-          </div>
-        )}
-        <div className="flex-1 min-w-0">
-          <p className="font-display text-3xl mb-2 text-white">{current.name}</p>
-          {current.description && (
-            <p className="font-editorial italic text-[#A5A1B8] text-base line-clamp-2">
-              {current.description}
-            </p>
-          )}
-          <p className="font-mono text-xs text-[#A5A1B8]/70 mt-2">
-            {current.theme && <span>{current.theme} · </span>}
-            {current.track_count} morceaux
-          </p>
+          ))}
         </div>
       </div>
-      {/* Dots indicateurs */}
-      <div className="flex justify-center gap-1.5 mt-4">
-        {playlists.map((_, i) => (
-          <span
-            key={i}
-            className="h-1.5 rounded transition-all"
-            style={{
-              width: i === idx ? '1.5rem' : '0.375rem',
-              backgroundColor: i === idx ? '#FF3366' : '#ffffff30',
-            }}
-          />
+      <ul
+        key={page}
+        className="grid animate-fade-in gap-4 lg:gap-6"
+        style={{ gridTemplateColumns: `repeat(${visibles.length}, minmax(0, 1fr))` }}
+      >
+        {visibles.map((pl) => (
+          <li
+            key={pl.id}
+            className="flex min-w-0 items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.05] p-[clamp(8px,1.2vh,12px)]"
+          >
+            {/* Pochette mosaïque si disponible ; sinon le nom seul. */}
+            {pl.cover_url && (
+              <img
+                src={pl.cover_url}
+                alt=""
+                aria-hidden
+                className="aspect-square h-[clamp(72px,13.5vh,150px)] shrink-0 rounded-xl object-cover ring-1 ring-white/10"
+                onError={(e) => {
+                  // 404 NO_COVERS → masque l'image, garde le nom
+                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                }}
+              />
+            )}
+            <div className="min-w-0 flex-1 text-left">
+              <p className="line-clamp-2 font-display text-[clamp(1.15rem,3vh,2rem)] leading-[1.12] text-white">
+                {pl.name}
+              </p>
+              <p className="mt-1.5 truncate font-mono text-[clamp(11px,1.5vh,15px)] uppercase tracking-[0.14em] text-[#A5A1B8]">
+                {pl.track_count} morceaux
+              </p>
+            </div>
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
   );
 }
