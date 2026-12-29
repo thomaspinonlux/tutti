@@ -17,6 +17,7 @@ import { useLangueDeLaPartie } from '../lib/useLangueDeLaPartie.js';
 import { useNouvelleVersion } from '../lib/useNouvelleVersion.js';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { useAnnoncerPartie } from '../stores/minuit.js';
 import type { Socket } from 'socket.io-client';
 import type {
   CurrentTrackState,
@@ -136,7 +137,7 @@ interface Toast {
 }
 
 export function PlayPage(): JSX.Element {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [params, setParams] = useSearchParams();
   const shortCode = (params.get('session') ?? '').toUpperCase();
 
@@ -248,6 +249,13 @@ export function PlayPage(): JSX.Element {
   // (les deux profils animateur pilotent). role distingue qui VOIT la réponse :
   // ANIMATOR_FULL reçoit track:answer, ANIMATOR_PLAYING non (il joue).
   const [myRole, setMyRole] = useState<ParticipantRole>('PLAYER');
+  // feat/decompte-nouvel-an — le décompte de minuit s'affiche aussi ici.
+  useAnnoncerPartie(
+    identity && step !== 'ended' ? identity.sessionId : null,
+    socket,
+    isMaster ? 'telecommande' : 'joueur',
+    { jeton: identity?.token ?? null, anglais: i18n.language?.startsWith('en') },
+  );
   // fix/quiz-lisible-au-telephone — Thomas, 08/11 : « le blanc sur beige est
   // idiot, on ne voit rien ». Le téléphone est sur fond nuit, texte blanc ; les
   // cartes du quiz, elles, prenaient les jetons du thème clair (crème). Au

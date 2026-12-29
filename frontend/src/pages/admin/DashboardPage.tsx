@@ -286,6 +286,17 @@ function DashboardContent({ establishment }: DashboardContentProps): JSX.Element
           disabled={!canUseQuizz}
           disabledTooltip={t('dashboard.accessForbidden')}
         />
+        {saisonNouvelAn() && (
+          <GameCard
+            to="/minuit"
+            tone="cream"
+            icon={<MinuitIllustration />}
+            title={t('dashboard.minuitTitle')}
+            tagline={t('dashboard.minuitTagline')}
+            description={t('dashboard.minuitDescription')}
+            cta={t('dashboard.minuitCta')}
+          />
+        )}
         {estProprietaire && (
           <GameCard
             to="/admin/arcade"
@@ -361,7 +372,7 @@ function GameCard({
     );
   }
   return (
-    <Link to={to} className="group block">
+    <Link to={to} state={{ retour: '/admin/dashboard' }} className="group block">
       {inner}
     </Link>
   );
@@ -425,6 +436,22 @@ function SalonIllustration(): JSX.Element {
 }
 
 /** Arcade : une manette. */
+/** feat/decompte-nouvel-an — la carte n'apparaît que du 15 décembre au 2 janvier. */
+function saisonNouvelAn(): boolean {
+  const d = new Date();
+  return (d.getMonth() === 11 && d.getDate() >= 15) || (d.getMonth() === 0 && d.getDate() <= 2);
+}
+
+function MinuitIllustration(): JSX.Element {
+  return (
+    <svg viewBox="0 0 64 64" className="w-16 h-16" aria-hidden>
+      <circle cx="32" cy="32" r="25" fill="#221F38" stroke="#FF3366" strokeWidth="3" />
+      <path d="M32 32V15M32 32l-7-12" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" />
+      <circle cx="32" cy="32" r="3" fill="#FFE600" />
+    </svg>
+  );
+}
+
 function ArcadeIllustration(): JSX.Element {
   return (
     <svg viewBox="0 0 64 64" className="w-16 h-16" aria-hidden>

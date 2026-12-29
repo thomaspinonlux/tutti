@@ -92,7 +92,7 @@ export default defineConfig({
         // version détectée … rechargeMaintenant: false ») : le service worker
         // servait l'ancienne page en cache au scan du QR, et on ne recharge
         // jamais en pleine partie. Un scan = toujours la dernière version.
-        navigateFallbackDenylist: [/^\/play/, /^\/api\//, /^\/socket\.io\//, /^\/guide/, /^\/course/, /^\/(serpents|sumo|reflexe|pong|manette|kart|sprint|ski|tamponneuses|moto)(\/|$)/],
+        navigateFallbackDenylist: [/^\/play/, /^\/api\//, /^\/socket\.io\//, /^\/guide/, /^\/course/, /^\/(serpents|sumo|reflexe|pong|manette|kart|sprint|ski|tamponneuses|moto|minuit)(\/|$)/],
         // fix/csp-meta-tag-and-cover-fallback — SW nouvellement installé
         // devient actif immédiatement (skipWaiting) + reprend le contrôle
         // des onglets ouverts (clientsClaim). Combiné : nouveau deploy =

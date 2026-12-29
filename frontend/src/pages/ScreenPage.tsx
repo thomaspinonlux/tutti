@@ -34,6 +34,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Button, Card, Input, MultiColorBar } from '../components/ui/index.js';
 import { QRCode } from '../components/host/QRCode.js';
+import { useAnnoncerPartie } from '../stores/minuit.js';
 import { getScreenState, type ScreenState } from '../lib/screenState.js';
 import type { RoundRankingEntry, RoundPlayerEntry, FastestPlayer } from '../lib/sessions.js';
 import { getMe } from '../lib/me.js';
@@ -65,7 +66,7 @@ const POLL_SLOW_MS = 5000;
 const SLOW_THRESHOLD_IDLE_TICKS = 10;
 
 export function ScreenPage(): JSX.Element {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [params, setParams] = useSearchParams();
   const workspaceParam = params.get('workspace') ?? '';
   const [autoWorkspaceId, setAutoWorkspaceId] = useState<string | null>(null);
@@ -462,6 +463,14 @@ export function ScreenPage(): JSX.Element {
       socket.disconnect();
     };
   }, [joinCode]);
+
+  // feat/decompte-nouvel-an — le décompte de minuit par-dessus la partie.
+  useAnnoncerPartie(
+    screenState && 'sessionId' in screenState ? screenState.sessionId : null,
+    socketTv,
+    'ecran',
+    { anglais: i18n.language?.startsWith('en') },
+  );
 
   // fix/tv-quiz — reprise du quiz en cours (TV rechargée, rallumée ou
   // reconnectée) : sans elle, la TV restait sur la salle d'attente jusqu'à la

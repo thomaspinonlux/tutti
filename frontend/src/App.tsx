@@ -48,6 +48,7 @@ import { PrivacyPage } from './pages/legal/PrivacyPage.js';
 import { TermsPage } from './pages/legal/TermsPage.js';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner.js';
 import { AvecRetour } from './components/RetourFlottant.js';
+import { CoucheMinuit } from './components/minuit/CoucheMinuit.js';
 import { DebugOverlay } from './components/DebugOverlay.js';
 import { ScreenApercuPage } from './pages/screen/ScreenApercuPage.js';
 import { PlayApercuPage } from './pages/play/PlayApercuPage.js';
@@ -112,6 +113,10 @@ const TamponTvPage = lazy(() =>
 const MotoTvPage = lazy(() =>
   import('./pages/jeux/MotoTvPage.js').then((m) => ({ default: m.MotoTvPage })),
 );
+// feat/decompte-nouvel-an — le décompte de minuit, indépendant de toute partie.
+const MinuitPage = lazy(() =>
+  import('./pages/MinuitPage.js').then((m) => ({ default: m.MinuitPage })),
+);
 const TvJoinPage = lazy(() =>
   import('./pages/TvJoinPage.js').then((m) => ({ default: m.TvJoinPage })),
 );
@@ -128,6 +133,8 @@ function App(): JSX.Element {
           a téléchargé une nouvelle version, propose un reload manuel. JAMAIS
           d'auto-reload (casserait une partie host en cours). */}
       <PwaUpdateBanner />
+      {/* feat/decompte-nouvel-an — le décompte par-dessus une partie en cours. */}
+      <CoucheMinuit />
       {/* feat/debug-audio-overlay — overlay temporaire diagnostic audio PWA
           Safari. Activé via `?debug=audio` ou localStorage `debugAudio=true`.
           Sinon → return null (zero coût). */}
@@ -148,6 +155,8 @@ function App(): JSX.Element {
         <Route path="/ski" element={<SkiTvPage />} />
         <Route path="/tamponneuses" element={<TamponTvPage />} />
         <Route path="/moto" element={<MotoTvPage />} />
+        {/* feat/decompte-nouvel-an — décompte du Nouvel An à diffuser sur les écrans. */}
+        <Route path="/minuit" element={<MinuitPage />} />
 
         {/* feat/youtube-compliance — pages légales publiques (Privacy/Terms)
             requises par YouTube API Services. Liées depuis footer + signup. */}

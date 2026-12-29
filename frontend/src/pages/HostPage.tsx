@@ -84,6 +84,7 @@ import { remoteLog, installRemoteErrorCapture } from '../lib/remoteLog.js';
 import { useLangueDeLaPartie } from '../lib/useLangueDeLaPartie.js';
 import { useNouvelleVersion } from '../lib/useNouvelleVersion.js';
 import { useLobbyAmbiance } from '../lib/useLobbyAmbiance.js';
+import { useAnnoncerPartie, useMinuitStore } from '../stores/minuit.js';
 import { getReglageAmbiance, type ReglageAmbiance } from '../lib/ambiance.js';
 import {
   isCapacitorNative,
@@ -1229,8 +1230,12 @@ function HostPageInner(): JSX.Element {
     musicUserToken: appleUserToken,
   });
   // Musique d'accueil — déclarée après le lecteur Apple, dont le web a besoin.
+  // feat/decompte-nouvel-an — le décompte de minuit a son propre son.
+  useAnnoncerPartie(session && session.status !== 'ENDED' ? session.id : null, hostSocket, 'console');
+  const decompteAffiche = useMinuitStore((s) => s.affiche);
   const salon = useLobbyAmbiance({
     enabled:
+      !decompteAffiche &&
       ambianceChargee &&
       appleStatusLoaded &&
       // Web : on attend de connaître la partie (quiz ou blind test) et, au blind

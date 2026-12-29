@@ -37,6 +37,7 @@ import { corrigerReponse, CorrectionErreur } from '../lib/gameplayQuizzCore.js';
 import { requireMasterParticipant } from '../middleware/master.js';
 import { prendreVerrouLancement, libererVerrouLancement } from '../lib/verrouLancement.js';
 import { broadcastToSession } from '../socket/index.js';
+import { commanderDecompte } from '../lib/decompteMinuitPartie.js';
 import { clearActiveTrack, getActiveTrack, restartActiveTrack } from '../lib/gameState.js';
 import { cancelPhase2Timer } from './gameplayParticipant.js';
 import { getCumulativeScores } from '../lib/scores.js';
@@ -602,6 +603,22 @@ router.post('/resume', async (req: Request<{ id: string }>, res: Response): Prom
   } catch (err: unknown) {
     console.error('[POST master/resume] error:', err);
     res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Erreur reprise' } });
+  }
+});
+
+// ── POST /decompte — feat/decompte-nouvel-an ──────────────────────────────
+
+router.post('/decompte', async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+  try {
+    const r = await commanderDecompte(req.params.id, req.body);
+    if (!r) {
+      res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Action inconnue' } });
+      return;
+    }
+    res.json(r);
+  } catch (err: unknown) {
+    console.error('[POST master/decompte] error:', err);
+    res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Erreur décompte' } });
   }
 });
 
