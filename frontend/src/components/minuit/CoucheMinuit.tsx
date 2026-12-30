@@ -186,6 +186,7 @@ export function CoucheMinuit(): JSX.Element | null {
             maintenant={maintenant}
             son={sonPret ? son.current : null}
             anglais={partie.anglais}
+            horloge={partie.role === 'ecran'}
           />
         </div>
         <button

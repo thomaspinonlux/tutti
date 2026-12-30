@@ -19,7 +19,7 @@ import { api, ApiError } from '../lib/api.js';
 import { LanguageSwitch } from '../components/LanguageSwitch.js';
 
 export function HomePage(): JSX.Element {
-  const { session } = useAuthStore();
+  const { session, loading } = useAuthStore();
   const { t, i18n } = useTranslation();
   const [email, setEmail] = useState('');
   const [piege, setPiege] = useState('');
@@ -30,6 +30,15 @@ export function HomePage(): JSX.Element {
     return <Navigate to="/admin/dashboard" replace />;
   }
   if (isCapacitorNative()) {
+    // fix/reste-connecte — attendre que la session gardée soit relue. Sans cela
+    // l'app affichait la connexion à chaque ouverture, compte pourtant connecté.
+    if (loading) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-cream">
+          <p className="font-mono text-ink/60">{t('common.loading')}</p>
+        </div>
+      );
+    }
     return <Navigate to="/auth/login" replace />;
   }
 

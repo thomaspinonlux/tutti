@@ -60,16 +60,24 @@ export function phaseDe(resteMs: number): Phase {
   return 'attente';
 }
 
-/** « 2 j 6 h », « 3 h 12 min », « 4 min 05 s » — ce qui reste avant minuit. */
-export function dureeLisible(resteMs: number): string {
-  const s = secondesRestantes(resteMs);
-  const j = Math.floor(s / 86400);
-  const h = Math.floor((s % 86400) / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  if (j > 0) return `${j} j ${h} h`;
-  if (h > 0) return `${h} h ${String(m).padStart(2, '0')} min`;
-  return `${m} min ${String(sec).padStart(2, '0')} s`;
+export type UniteRebours = 'j' | 'h' | 'm' | 's';
+
+/**
+ * Les champs du compte à rebours, du plus grand au plus petit : « 37 : 04 : 09 »,
+ * puis « 04 : 09 » dans la dernière heure. Les jours n'apparaissent qu'au-delà
+ * de 99 heures.
+ */
+export function compteARebours(secondes: number): [UniteRebours, string][] {
+  const deux = (n: number): string => String(n).padStart(2, '0');
+  const heures = Math.floor(secondes / 3600);
+  const champs: [UniteRebours, string][] = [
+    ['m', deux(Math.floor((secondes % 3600) / 60))],
+    ['s', deux(secondes % 60)],
+  ];
+  if (heures > 99) {
+    return [['j', String(Math.floor(heures / 24))], ['h', deux(heures % 24)], ...champs];
+  }
+  return heures > 0 ? [['h', deux(heures)], ...champs] : champs;
 }
 
 /** L'heure qu'il est à Luxembourg, « 23:59:42 ». */

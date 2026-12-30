@@ -167,7 +167,7 @@ export function MinuitPage(): JSX.Element {
       {etatSon === 'ferme' && (
         <p
           data-testid="minuit-son-ferme"
-          className="pointer-events-none fixed left-3 z-[120] rounded-md bg-black/70 px-3 py-2 text-sm font-semibold text-white"
+          className="pointer-events-none fixed left-3 z-[120] max-w-[44vw] rounded-md bg-black/70 px-3 py-2 text-sm font-semibold text-white"
           style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 12px)' }}
         >
           Son coupé : touchez l'écran ou une touche pour l'activer
@@ -178,7 +178,9 @@ export function MinuitPage(): JSX.Element {
         <p
           data-testid="minuit-etiquette-repetition"
           className="pointer-events-none fixed right-3 z-[120] rounded-md bg-[#ffe600] px-3 py-1 text-sm font-bold uppercase tracking-widest text-black"
-          style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 12px)' }}
+          style={{
+            bottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px + clamp(1.25rem, 8vh, 6rem))',
+          }}
         >
           Répétition
         </p>

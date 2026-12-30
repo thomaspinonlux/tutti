@@ -2,7 +2,8 @@
  * <DecompteMinuit /> — feat/decompte-nouvel-an
  *
  * Le décompte du Nouvel An, plein cadre. Quatre moments :
- *   attente  plus d'une minute avant : l'heure en grand et ce qui reste ;
+ *   attente  plus d'une minute avant : un compte à rebours géant (heures,
+ *            minutes, secondes), et l'heure en petit dans un coin ;
  *   minute   la dernière minute : les secondes dans un anneau qui se vide ;
  *   dix      les dix dernières secondes : un chiffre géant par seconde ;
  *   fete     minuit passé : l'année, les vœux en plusieurs langues, le feu
@@ -13,16 +14,17 @@
  * L'affichage ne change qu'une fois par seconde ; seul l'anneau est redessiné
  * à chaque image, sans passer par React.
  */
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import {
   VOEUX,
   anneeQuiCommence,
-  dureeLisible,
+  compteARebours,
   heureLuxembourg,
   phaseDe,
   secondesRestantes,
   type Phase,
+  type UniteRebours,
 } from '../../lib/minuit.js';
 import type { SonMinuit } from '../../lib/minuitSon.js';
 
@@ -43,13 +45,21 @@ interface Props {
   son?: SonMinuit | null;
   /** La partie se joue en anglais. */
   anglais?: boolean;
+  /** L'heure dans le coin en bas à droite (défaut : oui). */
+  horloge?: boolean;
 }
+
+const LIBELLES: Record<UniteRebours, [fr: string, en: string]> = {
+  j: ['jours', 'days'],
+  h: ['heures', 'hours'],
+  m: ['minutes', 'minutes'],
+  s: ['secondes', 'seconds'],
+};
 
 interface Vue {
   phase: Phase;
   secondes: number;
   heure: string;
-  duree: string;
   voeu: number;
 }
 
@@ -59,7 +69,6 @@ function vueDe(cible: number, t: number): Vue {
     phase: phaseDe(reste),
     secondes: secondesRestantes(reste),
     heure: heureLuxembourg(t),
-    duree: dureeLisible(reste),
     voeu: reste <= 0 ? Math.floor(-reste / DUREE_VOEU_MS) % VOEUX.length : 0,
   };
 }
@@ -102,10 +111,17 @@ function bouquet(): void {
   window.setTimeout(() => fusee(1.3), 360);
 }
 
-export function DecompteMinuit({ cible, maintenant, son, anglais = false }: Props): JSX.Element {
+export function DecompteMinuit({
+  cible,
+  maintenant,
+  son,
+  anglais = false,
+  horloge = true,
+}: Props): JSX.Element {
   const [vue, setVue] = useState<Vue>(() => vueDe(cible, maintenant()));
   const anneau = useRef<SVGCircleElement | null>(null);
   const annee = anneeQuiCommence(cible);
+  const rebours = compteARebours(vue.secondes);
 
   // L'horloge de la vue : une lecture par image, un rendu par seconde.
   useEffect(() => {
@@ -172,11 +188,26 @@ export function DecompteMinuit({ cible, maintenant, son, anglais = false }: Prop
       data-testid="decompte-minuit"
       data-phase={vue.phase}
       className="relative flex h-full w-full select-none flex-col items-center justify-center overflow-hidden bg-[#0e0d17] text-white"
+      style={{ fontVariantNumeric: 'lining-nums' }}
     >
       <style>{`
         @keyframes minuit-chiffre { 0% { transform: scale(1.75); opacity: 0 } 16% { opacity: 1 } 100% { transform: scale(1); opacity: 1 } }
         @keyframes minuit-annee { 0% { transform: scale(0.25); opacity: 0 } 55% { transform: scale(1.1); opacity: 1 } 100% { transform: scale(1); opacity: 1 } }
         @keyframes minuit-voeu { 0% { opacity: 0; transform: translateY(0.35em) } 14% { opacity: 1; transform: none } 86% { opacity: 1; transform: none } 100% { opacity: 0; transform: translateY(-0.35em) } }
+        @keyframes minuit-battement { 0% { transform: scale(1.12) } 45%, 100% { transform: scale(1) } }
+        .minuit-rebours { display: flex; align-items: flex-start; justify-content: center; line-height: 0.95; font-variant-numeric: lining-nums tabular-nums; --t: min(18.5vw, 50vh); }
+        .minuit-rebours[data-champs='2'] { --t: min(28.5vw, 56vh); }
+        .minuit-rebours[data-champs='4'] { --t: min(13.4vw, 44vh); }
+        .minuit-champ { display: flex; flex-direction: column; align-items: center; gap: 0.12em; font-size: var(--t); }
+        .minuit-champ small { font-size: max(0.13em, 0.8rem); letter-spacing: 0.16em; margin-right: -0.16em; }
+        .minuit-points { font-size: calc(var(--t) * 0.8); padding: 0.04em 0.05em 0; color: #ff3366; }
+        @media (orientation: portrait) {
+          .minuit-rebours { flex-direction: column; align-items: center; gap: 1.5vh; --t: min(44vw, 15.5vh); }
+          .minuit-rebours[data-champs='2'] { --t: min(56vw, 24vh); }
+          .minuit-rebours[data-champs='4'] { --t: min(36vw, 11vh); }
+          .minuit-points { display: none; }
+        }
+        @media (prefers-reduced-motion: reduce) { .minuit-battement { animation: none !important } }
         @keyframes minuit-halo { 0%, 100% { opacity: 0.45 } 50% { opacity: 0.9 } }
       `}</style>
 
@@ -195,20 +226,51 @@ export function DecompteMinuit({ cible, maintenant, son, anglais = false }: Prop
         }}
       />
 
+      {horloge && (vue.phase === 'attente' || vue.phase === 'minute') && (
+        <p
+          data-testid="minuit-heure"
+          className="absolute right-[max(16px,2.5vw)] font-display font-bold leading-none lining-nums tabular-nums text-white/70 text-[clamp(1.1rem,min(5vh,6vw),3.5rem)]"
+          style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + max(16px, 3vh))' }}
+        >
+          {vue.heure}
+        </p>
+      )}
+
       {vue.phase === 'attente' && (
-        <div className="relative flex flex-col items-center gap-[2.5vh] px-[4vw] text-center">
-          <p className="font-display text-[clamp(1rem,4.2vh,3rem)] uppercase tracking-[0.3em] text-[#ff3366]">
-            Nouvel An {annee}
+        <div className="relative flex flex-col items-center gap-[3vh] text-center portrait:pb-[9vh]">
+          <p className="font-display text-[clamp(1rem,min(5vh,5.5vw),3.4rem)] uppercase tracking-[0.25em] text-[#ff3366]">
+            {anglais ? 'New Year' : 'Nouvel An'} {annee}
           </p>
-          <p
-            data-testid="minuit-heure"
-            className="font-display font-bold leading-none tabular-nums text-[clamp(3rem,16.5vw,34vh)]"
+          <div
+            className="minuit-rebours font-display font-bold tabular-nums"
+            data-testid="minuit-rebours"
+            data-champs={rebours.length}
+            role="timer"
           >
-            {vue.heure}
-          </p>
-          <p data-testid="minuit-reste" className="text-[clamp(1.1rem,5vh,3.4rem)] text-white/80">
-            Minuit dans <span className="font-bold text-white tabular-nums">{vue.duree}</span>
-          </p>
+            {rebours.map(([unite, valeur], i) => (
+              <Fragment key={unite}>
+                {i > 0 && (
+                  <span className="minuit-points" aria-hidden>
+                    :
+                  </span>
+                )}
+                <span className="minuit-champ" data-unite={unite}>
+                  <span
+                    key={unite === 's' ? valeur : unite}
+                    className={unite === 's' ? 'minuit-battement text-[#ffe600]' : undefined}
+                    style={
+                      unite === 's' ? { animation: 'minuit-battement 0.9s ease-out' } : undefined
+                    }
+                  >
+                    {valeur}
+                  </span>
+                  <small className="font-sans font-semibold uppercase text-white/65">
+                    {LIBELLES[unite][anglais ? 1 : 0]}
+                  </small>
+                </span>
+              </Fragment>
+            ))}
+          </div>
         </div>
       )}
 
@@ -246,7 +308,7 @@ export function DecompteMinuit({ cible, maintenant, son, anglais = false }: Prop
           <div className="relative flex flex-col items-center">
             <p
               data-testid="minuit-secondes"
-              className="font-display font-bold leading-none tabular-nums text-[min(40vh,40vw)]"
+              className="font-display font-bold leading-none lining-nums tabular-nums text-[min(40vh,40vw)]"
             >
               {vue.secondes}
             </p>
@@ -261,7 +323,7 @@ export function DecompteMinuit({ cible, maintenant, son, anglais = false }: Prop
         <p
           key={vue.secondes}
           data-testid="minuit-chiffre"
-          className="relative font-display font-bold leading-none tabular-nums text-[min(78vh,62vw)]"
+          className="relative font-display font-bold leading-none lining-nums tabular-nums text-[min(78vh,62vw)]"
           style={{
             animation: 'minuit-chiffre 0.9s cubic-bezier(0.2, 0.9, 0.3, 1) both',
             textShadow: '0 0 0.18em rgba(255,51,102,0.9)',
@@ -275,7 +337,7 @@ export function DecompteMinuit({ cible, maintenant, son, anglais = false }: Prop
         <div className="relative flex w-full flex-col items-center gap-[3vh] px-[4vw] text-center">
           <p
             data-testid="minuit-annee"
-            className="font-display font-bold leading-none tabular-nums text-[min(46vh,30vw)]"
+            className="font-display font-bold leading-none lining-nums tabular-nums text-[min(46vh,30vw)]"
             style={{
               animation: 'minuit-annee 1.1s cubic-bezier(0.2, 0.9, 0.3, 1) both',
               backgroundImage: 'linear-gradient(100deg, #ff3366 0%, #ffe600 45%, #00f0ff 100%)',

@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Icone } from '../components/ui/Icone.js';
 import { useTranslation } from 'react-i18next';
 import { supabase } from '../lib/supabase.js';
+import { useAuthStore } from '../stores/auth.js';
 import { OAuthProviders } from '../components/auth/OAuthProviders.js';
 import { LanguageSwitch } from '../components/LanguageSwitch.js';
 import { Button, Card, Input, MultiColorBar, TitleHandwritten } from '../components/ui/index.js';
@@ -14,6 +15,8 @@ export function LoginPage(): JSX.Element {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const session = useAuthStore((s) => s.session);
 
   const handleSubmit = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
@@ -42,6 +45,10 @@ export function LoginPage(): JSX.Element {
       setLoading(false);
     }
   };
+
+  // fix/reste-connecte — déjà connecté (session retrouvée après coup, réseau
+  // revenu) : on n'a rien à redemander.
+  if (session) return <Navigate to="/admin" replace />;
 
   return (
     <main className="min-h-screen flex flex-col">
