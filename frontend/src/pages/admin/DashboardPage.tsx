@@ -20,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { useEstablishment } from './AdminLayout.js';
 import { Button, Card, TitleHandwritten, Swirl, Underline } from '../../components/ui/index.js';
 import { Icone } from '../../components/ui/Icone.js';
+import { saisonNouvelAn } from '../../lib/minuit.js';
 import { isRealDesktop } from '../../lib/platform.js';
 
 // ───── DEBUG : ErrorBoundary temporaire ──────────────────────────────────
@@ -208,6 +209,19 @@ function DashboardContent({ establishment }: DashboardContentProps): JSX.Element
           >
             {t('dashboard.openTvScreen')}
           </Button>
+          {/* feat/decompte-nouvel-an — Thomas, 30/12 : « mettre un bouton dans le
+              logiciel ». En tête de page, du 15 décembre au 2 janvier. */}
+          {saisonNouvelAn() && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              data-testid="dashboard-minuit"
+              onClick={() => navigate('/minuit', { state: { retour: '/admin/dashboard' } })}
+            >
+              {t('dashboard.minuitTitle')}
+            </Button>
+          )}
           {/* feat/deux-cartes — le bouton « Nouvelle session » quitte l'en-tête :
               on lance depuis les cartes Tutti Blind Test / Tutti Quizz. */}
         </div>
@@ -436,12 +450,6 @@ function SalonIllustration(): JSX.Element {
 }
 
 /** Arcade : une manette. */
-/** feat/decompte-nouvel-an — la carte n'apparaît que du 15 décembre au 2 janvier. */
-function saisonNouvelAn(): boolean {
-  const d = new Date();
-  return (d.getMonth() === 11 && d.getDate() >= 15) || (d.getMonth() === 0 && d.getDate() <= 2);
-}
-
 function MinuitIllustration(): JSX.Element {
   return (
     <svg viewBox="0 0 64 64" className="w-16 h-16" aria-hidden>

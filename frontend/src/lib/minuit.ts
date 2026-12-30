@@ -174,3 +174,8 @@ export async function commanderDecompte(
       });
   return r.etat;
 }
+
+/** Le décompte se montre dans les menus du 15 décembre au 2 janvier. */
+export function saisonNouvelAn(d = new Date()): boolean {
+  return (d.getMonth() === 11 && d.getDate() >= 15) || (d.getMonth() === 0 && d.getDate() <= 2);
+}

@@ -22,15 +22,20 @@ interface Etat {
   partie: PartieMinuit | null;
   /** Le décompte est à l'écran : la musique d'ambiance doit se taire. */
   affiche: boolean;
+  /** Le bouton « Décompte » de la console a été touché : montrer le bandeau. */
+  demande: boolean;
   setPartie: (p: PartieMinuit | null) => void;
   setAffiche: (a: boolean) => void;
+  setDemande: (d: boolean) => void;
 }
 
 export const useMinuitStore = create<Etat>((set) => ({
   partie: null,
   affiche: false,
+  demande: false,
   setPartie: (partie) => set({ partie }),
   setAffiche: (affiche) => set({ affiche }),
+  setDemande: (demande) => set({ demande }),
 }));
 
 /** À appeler par une page de jeu. `sessionId` null : pas de partie en cours. */

@@ -10,7 +10,8 @@
  *   3. la partie reprend seule 90 s après minuit, sauf « Garder la pause ».
  * Le son sort de la console seulement, comme la musique du jeu.
  *
- * Répétition en vraie partie : ouvrir la console avec &minuit=test.
+ * Bouton « Décompte » de la console (BoutonMinuit) : ouvre le bandeau à la
+ * demande, pour une répétition en vraie partie (ou l'adresse &minuit=test).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DecompteMinuit } from './DecompteMinuit.js';
@@ -55,13 +56,21 @@ export function CoucheMinuit(): JSX.Element | null {
   const [fermee, setFermee] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState(false);
-  const [test] = useState(testDemande);
-  const { maintenant } = useHorlogeServeur(!!partie && (veille || !!etat || test));
+  // Le bandeau demandé : par le bouton « Décompte » de la console, ou par l'adresse.
+  const demande = useMinuitStore((s) => s.demande);
+  const setDemande = useMinuitStore((s) => s.setDemande);
+  useEffect(() => {
+    if (testDemande()) setDemande(true);
+    return () => setDemande(false);
+  }, [setDemande]);
+  /** Le rappel « prévu dans… » masqué à la croix (le décompte reste programmé). */
+  const [rappelMasque, setRappelMasque] = useState(false);
+  const { maintenant } = useHorlogeServeur(!!partie && (veille || !!etat || demande));
   const [t, setT] = useState(() => Date.now());
 
   // Le battement : quatre fois par seconde quand il se passe quelque chose,
   // sinon un coup d'œil à l'heure toutes les trente secondes.
-  const vif = !!partie && (veille || !!etat);
+  const vif = !!partie && (veille || !!etat || demande);
   useEffect(() => {
     const battre = (): void => {
       setT(maintenant());
@@ -103,9 +112,18 @@ export function CoucheMinuit(): JSX.Element | null {
     };
   }, [sessionId, socket, veille]);
 
+  // Demande satisfaite. Fait ici, une fois l'état reçu, et non au clic : sinon
+  // le son, ouvert par ce clic, serait fermé puis rouvert sans geste.
+  useEffect(() => {
+    if (etat) setDemande(false);
+  }, [etat, setDemande]);
+
   // Une nouvelle programmation rouvre un décompte fermé à la croix.
   const cible = etat?.cible ?? null;
-  useEffect(() => setFermee(false), [cible]);
+  useEffect(() => {
+    setFermee(false);
+    setRappelMasque(false);
+  }, [cible]);
 
   const visible =
     !!partie && !!etat && !fermee && t >= etat.debut && (etat.reprise === null || t < etat.reprise);
@@ -118,7 +136,7 @@ export function CoucheMinuit(): JSX.Element | null {
   // l'ouvre au premier geste venu pour qu'il soit prêt à minuit.
   const son = useRef<SonMinuit | null>(null);
   const [sonPret, setSonPret] = useState(false);
-  const sonore = partie?.role === 'console' && (veille || !!etat);
+  const sonore = partie?.role === 'console' && (veille || !!etat || demande);
   useEffect(() => {
     if (!sonore) return;
     const s = new SonMinuit();
@@ -241,8 +259,14 @@ export function CoucheMinuit(): JSX.Element | null {
 
   // Accepté, pas encore commencé : un rappel discret, annulable.
   if (etat && t < etat.debut) {
+    if (rappelMasque && !demande) return null;
     return (
-      <Bandeau onFermer={null}>
+      <Bandeau
+        onFermer={() => {
+          setRappelMasque(true);
+          setDemande(false);
+        }}
+      >
         <p className="min-w-0 basis-full font-semibold sm:flex-1 sm:basis-0">
           Décompte prévu dans{' '}
           <span className="tabular-nums">{secondesRestantes(etat.debut - t)} s</span> : la partie se
@@ -290,24 +314,47 @@ export function CoucheMinuit(): JSX.Element | null {
 
   const reste = cibleNouvelAn(t) - t;
   const heure = reste > 5000 && reste <= PROPOSITION_MS;
-  if (etat || refusee || (!heure && !test)) return null;
+  // Le bouton de la console ouvre le bandeau à tout moment ; dans la dernière
+  // demi-heure il permet aussi de programmer le vrai décompte.
+  const programmable = reste > 5000 && reste <= VEILLE_MS;
+  if (etat || (!demande && (refusee || !heure))) return null;
   return (
-    <Bandeau onFermer={() => setRefusee(true)}>
+    <Bandeau
+      onFermer={() => {
+        setDemande(false);
+        if (heure) setRefusee(true);
+      }}
+    >
       <p className="min-w-0 basis-full font-semibold sm:flex-1 sm:basis-0">
-        {heure
+        {programmable
           ? 'Minuit approche. Lancer le décompte sur tous les écrans ? La partie se mettra en pause 20 secondes avant.'
-          : 'Répétition du décompte : faux minuit dans 30 secondes, sur tous les écrans de cette partie.'}
+          : 'Décompte de minuit. Le 31 à 23 h 55, cette console proposera de le lancer. Pour l’essayer : faux minuit dans 30 secondes, sur tous les écrans de cette partie.'}
         {erreur && <span className="block text-[#ff8aa5]">Non pris en compte, réessayez.</span>}
       </p>
-      <button
-        type="button"
-        disabled={envoi}
-        data-testid="minuit-accepter"
-        onClick={() => commander(heure ? 'programmer' : 'repetition')}
-        className={`${BOUTON} bg-[#ff3366] text-white`}
-      >
-        {heure ? 'Lancer le décompte' : 'Répéter'}
-      </button>
+      {programmable && (
+        <button
+          type="button"
+          disabled={envoi}
+          data-testid="minuit-accepter"
+          onClick={() => commander('programmer')}
+          className={`${BOUTON} bg-[#ff3366] text-white`}
+        >
+          Lancer le décompte
+        </button>
+      )}
+      {!heure && (
+        <button
+          type="button"
+          disabled={envoi}
+          data-testid={programmable ? 'minuit-repeter' : 'minuit-accepter'}
+          onClick={() => commander('repetition')}
+          className={`${BOUTON} ${
+            programmable ? 'border border-white/30 text-white' : 'bg-[#ff3366] text-white'
+          }`}
+        >
+          Répéter
+        </button>
+      )}
     </Bandeau>
   );
 }

@@ -84,6 +84,7 @@ import { remoteLog, installRemoteErrorCapture } from '../lib/remoteLog.js';
 import { useLangueDeLaPartie } from '../lib/useLangueDeLaPartie.js';
 import { useNouvelleVersion } from '../lib/useNouvelleVersion.js';
 import { useLobbyAmbiance } from '../lib/useLobbyAmbiance.js';
+import { BoutonMinuit } from '../components/minuit/BoutonMinuit.js';
 import { useAnnoncerPartie, useMinuitStore } from '../stores/minuit.js';
 import { getReglageAmbiance, type ReglageAmbiance } from '../lib/ambiance.js';
 import {
@@ -1231,7 +1232,11 @@ function HostPageInner(): JSX.Element {
   });
   // Musique d'accueil — déclarée après le lecteur Apple, dont le web a besoin.
   // feat/decompte-nouvel-an — le décompte de minuit a son propre son.
-  useAnnoncerPartie(session && session.status !== 'ENDED' ? session.id : null, hostSocket, 'console');
+  useAnnoncerPartie(
+    session && session.status !== 'ENDED' ? session.id : null,
+    hostSocket,
+    'console',
+  );
   const decompteAffiche = useMinuitStore((s) => s.affiche);
   const salon = useLobbyAmbiance({
     enabled:
@@ -3054,6 +3059,7 @@ function HostPageInner(): JSX.Element {
         {/* Badge master + change-master accessible discrètement en haut-droite */}
         <div className="fixed top-4 right-4 z-30 flex gap-2 items-center">
           <PwaSafetyControls />
+          <BoutonMinuit />
           <BadgeManches lancees={playingRoundsCount} completes={manchesCompletes} />
           <BadgeAppleMusic etat={apple.prechauffage} />
           <TvCastButton tvCode={session.tv_code} shortCode={session.short_code} />
@@ -3396,6 +3402,7 @@ function HostPageInner(): JSX.Element {
                 {piloteActif ? 'Pilote auto — ON' : 'Pilote auto'}
               </button>
             )}
+            <BoutonMinuit />
             <BadgeManches lancees={playingRoundsCount} completes={manchesCompletes} />
             <BadgeAppleMusic etat={apple.prechauffage} />
             <TvCastButton tvCode={session.tv_code} shortCode={session.short_code} />

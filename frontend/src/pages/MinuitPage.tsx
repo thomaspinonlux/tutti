@@ -29,6 +29,8 @@ import { useHorlogeServeur } from '../lib/useHorlogeServeur.js';
 const BARRE_VISIBLE_MS = 6000;
 /** Après un faux minuit, on revient au vrai décompte au bout d'une minute. */
 const FIN_REPETITION_MS = 60000;
+/** Une demande de répétition venue d'un autre logiciel vaut deux minutes. */
+const DEMANDE_VALABLE_MS = 120000;
 
 export function MinuitPage(): JSX.Element {
   const { maintenant, source } = useHorlogeServeur();
@@ -82,7 +84,12 @@ export function MinuitPage(): JSX.Element {
   useEffect(() => {
     if (testLance.current || source === 'mesure') return;
     const s = Number(params.get('test'));
-    if (Number.isFinite(s) && s >= 5 && s <= 3600) {
+    // Avec « du=… » (instant de la demande), une adresse gardée par un écran et
+    // rouverte plus tard ne relance pas de fausse fête le soir du 31.
+    const du = params.get('du');
+    const perimee = du !== null && Math.abs(maintenant() - Number(du)) > DEMANDE_VALABLE_MS;
+    if (perimee) testLance.current = true;
+    else if (Number.isFinite(s) && s >= 5 && s <= 3600) {
       testLance.current = true;
       setRepetition(maintenant() + s * 1000);
     }
