@@ -37,6 +37,8 @@ interface Options {
   /** Une manche est en cours (sinon la musique d'attente reprend seule). */
   enManche: boolean;
   enPause: boolean;
+  /** Identifiant Apple du morceau du jeu en cours, s'il y en a un. */
+  morceauJeu: string | null;
 }
 
 export function useChansonMinuitApple({
@@ -45,9 +47,14 @@ export function useChansonMinuitApple({
   fete,
   enManche,
   enPause,
-}: Options): MutableRefObject<boolean> {
+  morceauJeu,
+}: Options): { fileRemplacee: MutableRefObject<boolean>; repriseA: MutableRefObject<number> } {
   /** Vrai tant que la file du lecteur contient autre chose que le morceau du jeu. */
   const fileRemplacee = useRef(false);
+  /** Où en était le morceau du jeu, pour le reprendre au même endroit. */
+  const repriseA = useRef(0);
+  const morceauRef = useRef(morceauJeu);
+  morceauRef.current = morceauJeu;
   const appleRef = useRef(apple);
   appleRef.current = apple;
   const etatRef = useRef({ enManche, enPause });
@@ -58,6 +65,16 @@ export function useChansonMinuitApple({
   const occupe = fond || fete;
   useEffect(() => {
     if (!occupe) return;
+    // Si la pause n'est pas encore arrivée, le lecteur est toujours sur le
+    // morceau du jeu : on note où il en est avant que le fond ne le remplace.
+    const a = appleRef.current;
+    if (
+      repriseA.current === 0 &&
+      morceauRef.current &&
+      a.readNowPlayingId() === morceauRef.current
+    ) {
+      repriseA.current = a.positionMs;
+    }
     fileRemplacee.current = true;
     return () => {
       // La partie reprend juste après. Si elle reste en pause (« garder la
@@ -96,5 +113,5 @@ export function useChansonMinuitApple({
     };
   }, [fete]);
 
-  return fileRemplacee;
+  return { fileRemplacee, repriseA };
 }

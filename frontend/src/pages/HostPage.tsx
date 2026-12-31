@@ -1249,12 +1249,13 @@ function HostPageInner(): JSX.Element {
   const decompteAffiche = useMinuitStore((s) => s.affiche);
   const feteMinuit = useMinuitStore((s) => s.fete);
   const decompteAvant = useMinuitStore((s) => s.avant);
-  const fileRemplacee = useChansonMinuitApple({
+  const { fileRemplacee, repriseA } = useChansonMinuitApple({
     apple,
     fond: decompteAvant && appleSeul,
     fete: feteMinuit && pageMuette && appleConnected,
     enManche: phase === 'roundPlaying',
     enPause: session?.is_paused ?? false,
+    morceauJeu: currentTrack?.provider === 'apple_music' ? currentTrack.provider_track_id : null,
   });
   const salon = useLobbyAmbiance({
     enabled:
@@ -1333,6 +1334,7 @@ function HostPageInner(): JSX.Element {
     // Apple (pas de préchargement croisé Apple↔YouTube).
     nextPreloadId: nextPreload?.provider === 'apple_music' ? nextPreload.provider_track_id : null,
     fileRemplacee,
+    repriseA,
   });
 
   // feat/native (phase 2) — sur iPad natif uniquement, pousse l'écran joueurs

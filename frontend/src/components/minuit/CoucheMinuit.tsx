@@ -36,6 +36,7 @@ const VEILLE_MS = 30 * 60 * 1000;
 
 /** « Garder la pause » : la chanson s'arrête avant sa fin (la file du jeu suit). */
 const RAPPEL_MS = 60_000;
+const CHANSON_AVANCE_MS = 2500;
 const CHANSON_MAX_MS = 4 * 60 * 1000;
 
 function procheDeMinuit(): boolean {
@@ -133,7 +134,10 @@ export function CoucheMinuit(): JSX.Element | null {
   const enCours =
     !!partie && !!etat && t >= etat.debut && (etat.reprise === null || t < etat.reprise);
   const visible = enCours && !fermee;
-  const fete = enCours && !!etat && t >= etat.cible && t < etat.cible + CHANSON_MAX_MS;
+  // La chanson est demandée un peu avant minuit : le lecteur met deux à trois
+  // secondes à la faire entendre (Thomas, 31/12 : « elle démarre trop tard »).
+  const fete =
+    enCours && !!etat && t >= etat.cible - CHANSON_AVANCE_MS && t < etat.cible + CHANSON_MAX_MS;
   const setFete = useMinuitStore((s) => s.setFete);
   useEffect(() => {
     setAffiche(enCours);
@@ -143,7 +147,7 @@ export function CoucheMinuit(): JSX.Element | null {
     setFete(fete);
     return () => setFete(false);
   }, [fete, setFete]);
-  const avant = enCours && !!etat && t < etat.cible;
+  const avant = enCours && !!etat && t < etat.cible - CHANSON_AVANCE_MS;
   const setAvant = useMinuitStore((s) => s.setAvant);
   useEffect(() => {
     setAvant(avant);

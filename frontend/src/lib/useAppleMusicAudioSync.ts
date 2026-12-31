@@ -37,6 +37,8 @@ interface Options {
    * relancerait la chanson).
    */
   fileRemplacee?: MutableRefObject<boolean>;
+  /** Position (ms) où reprendre le morceau relancé après le décompte. */
+  repriseA?: MutableRefObject<number>;
 }
 
 export function useAppleMusicAudioSync({
@@ -46,6 +48,7 @@ export function useAppleMusicAudioSync({
   enabled = true,
   nextPreloadId = null,
   fileRemplacee,
+  repriseA,
 }: Options): void {
   const prevTrackIdRef = useRef<string | null>(null);
   const prevStartedAtRef = useRef<string | null>(null);
@@ -129,6 +132,7 @@ export function useAppleMusicAudioSync({
     // Restart du même track (started_at change) → toujours un play complet.
     if (trackIdChanged || startedAtChanged) {
       if (fileRemplacee) fileRemplacee.current = false;
+      if (repriseA) repriseA.current = 0;
       const target = currentTrack.provider_track_id;
       // fix/ancien-morceau-qui-revient — LE LANCEMENT LE PLUS RÉCENT GAGNE.
       // Rien ne vérifiait, après l'attente, que le morceau visé était toujours
@@ -154,20 +158,37 @@ export function useAppleMusicAudioSync({
     if (isPaused !== prevIsPausedRef.current) {
       // La musique de fond du décompte a déjà pris le lecteur : on la laisse.
       if (isPaused) {
-        if (!fileRemplacee?.current) void apple.pause();
+        if (!fileRemplacee?.current) {
+          if (repriseA) repriseA.current = appleRef.current.positionMs;
+          void apple.pause();
+        }
       } else if (fileRemplacee?.current) {
         fileRemplacee.current = false;
         lastPreparedRef.current = null;
         const jeton = ++jetonLancementRef.current;
         const target = currentTrack.provider_track_id;
-        void apple.play(target).then((ok) => {
-          // Un refus passager (commande encore en cours) : un second essai.
-          if (ok || jeton !== jetonLancementRef.current) return;
-          window.setTimeout(() => {
-            if (jeton === jetonLancementRef.current) void appleRef.current.play(target);
-          }, 2500);
-        });
-      } else void apple.resume();
+        const position = repriseA?.current ?? 0;
+        if (repriseA) repriseA.current = 0;
+        const lancer = async (essai: number): Promise<void> => {
+          const ok = await appleRef.current.play(target);
+          if (jeton !== jetonLancementRef.current) return;
+          if (!ok) {
+            // Un refus passager (commande encore en cours) : un second essai.
+            if (essai < 2) window.setTimeout(() => void lancer(essai + 1), 2500);
+            return;
+          }
+          // Le morceau repart là où il s'était arrêté, pas du début.
+          if (position > 3000) {
+            window.setTimeout(() => {
+              if (jeton === jetonLancementRef.current) void appleRef.current.seek(position);
+            }, 800);
+          }
+        };
+        void lancer(1);
+      } else {
+        if (repriseA) repriseA.current = 0;
+        void apple.resume();
+      }
       prevIsPausedRef.current = isPaused;
     }
 
@@ -190,5 +211,6 @@ export function useAppleMusicAudioSync({
     isPaused,
     nextPreloadId,
     fileRemplacee,
+    repriseA,
   ]);
 }
