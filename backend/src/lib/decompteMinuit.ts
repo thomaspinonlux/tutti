@@ -7,7 +7,9 @@
  * partie sans doute ou un peu plus ».
  *
  * Le serveur est le seul à conduire le décompte d'une partie :
- *   programmer → rien ne change jusqu'à `debut` (20 s avant minuit)
+ * Thomas, 31/12/2026 : « on va pas couper à 20 secondes, mais plutôt à 30 ».
+ *
+ *   programmer → rien ne change jusqu'à `debut` (30 s avant minuit)
  *   debut      → la partie est mise en pause, tous les écrans affichent le décompte
  *   cible      → minuit, animation Bonne année
  *   reprise    → 90 s plus tard, la partie reprend seule (sauf « garder la pause »)
@@ -17,7 +19,7 @@
  */
 
 /** Le décompte s'affiche ce nombre de millisecondes avant minuit. */
-export const AVANCE_MS = 20_000;
+export const AVANCE_MS = 30_000;
 /** La partie reprend toute seule ce nombre de millisecondes après minuit. */
 export const REPRISE_MS = 90_000;
 /** Une partie gardée en pause est lâchée au bout d'une heure. */

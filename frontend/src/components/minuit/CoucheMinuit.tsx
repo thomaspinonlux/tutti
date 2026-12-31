@@ -5,7 +5,7 @@
  * télécommande, téléphone joueur, écran TV). Trois choses :
  *   1. à partir de 23 h 55, la console et la télécommande proposent le
  *      décompte ; rien ne se passe sans accord ;
- *   2. vingt secondes avant minuit, le serveur met la partie en pause et tous
+ *   2. trente secondes avant minuit, le serveur met la partie en pause et tous
  *      les écrans affichent le décompte ;
  *   3. la partie reprend seule 90 s après minuit, sauf « Garder la pause ».
  * Le son sort de la console seulement, comme la musique du jeu.
@@ -339,8 +339,8 @@ export function CoucheMinuit(): JSX.Element | null {
     >
       <p className="min-w-0 basis-full font-semibold sm:flex-1 sm:basis-0">
         {programmable
-          ? 'Minuit approche. Lancer le décompte sur tous les écrans ? La partie se mettra en pause 20 secondes avant.'
-          : 'Décompte de minuit. Le 31 à 23 h 55, cette console proposera de le lancer. Pour l’essayer : faux minuit dans 30 secondes, sur tous les écrans de cette partie.'}
+          ? 'Minuit approche. Lancer le décompte sur tous les écrans ? La partie se mettra en pause 30 secondes avant.'
+          : 'Décompte de minuit. Le 31 à 23 h 55, cette console proposera de le lancer. Pour l’essayer : faux minuit dans 40 secondes, sur tous les écrans de cette partie.'}
         {erreur && <span className="block text-[#ff8aa5]">Non pris en compte, réessayez.</span>}
       </p>
       {programmable && (

@@ -29,7 +29,7 @@ import {
 import type { SonMinuit } from '../../lib/minuitSon.js';
 
 /** Le tic-tac commence à ce nombre de secondes de minuit. */
-export const TIC_TAC_DES = 20;
+export const TIC_TAC_DES = 30;
 
 const COULEURS = ['#ff3366', '#00f0ff', '#00e5a3', '#ffe600', '#7928ca', '#ffffff'];
 const DUREE_VOEU_MS = 2600;
@@ -136,7 +136,7 @@ export function DecompteMinuit({
         derniere = cle;
         setVue(v);
       }
-      // Le tic-tac : un coup à chaque seconde qui tombe, sur les vingt dernières.
+      // Le tic-tac : un coup à chaque seconde qui tombe, sur les trente dernières.
       if (v.secondes !== tic) {
         const premiere = tic === -1;
         tic = v.secondes;

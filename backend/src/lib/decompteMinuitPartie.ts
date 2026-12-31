@@ -79,7 +79,7 @@ export async function commanderDecompte(
     case 'programmer':
       return { etat: decompte.programmer(sessionId, prochainNouvelAn()) };
     case 'repetition':
-      return { etat: decompte.programmer(sessionId, Date.now() + 30_000, true) };
+      return { etat: decompte.programmer(sessionId, Date.now() + 40_000, true) };
     case 'garder_pause':
       return { etat: decompte.garderPause(sessionId) };
     case 'arreter':
