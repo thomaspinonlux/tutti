@@ -77,6 +77,7 @@ import { useSpotifyAudioSync } from '../lib/useSpotifyAudioSync.js';
 import { useYouTubePlayer } from '../lib/useYouTubePlayer.js';
 import { useYouTubeAudioSync } from '../lib/useYouTubeAudioSync.js';
 import { useAppleMusicPlayer } from '../lib/useAppleMusicPlayer.js';
+import { useChansonMinuitApple } from '../lib/useChansonMinuitApple.js';
 import { useAppleMusicAudioSync } from '../lib/useAppleMusicAudioSync.js';
 import { useExternalPlayerScreen, USE_NATIVE_TV } from '../lib/useExternalPlayerScreen.js';
 import { externalScreen } from '../lib/externalScreen.js';
@@ -1101,6 +1102,13 @@ function HostPageInner(): JSX.Element {
     session?.game_type !== 'QUIZZ' &&
     (sourceDuJeu === null || sourceDuJeu === 'apple_music');
   setAppleSeul(appleSeul);
+  // feat/decompte-nouvel-an — même règle pour le décompte de minuit, sans
+  // attendre de savoir si le compte Apple est relié : dans le doute, la page
+  // se tait (un son de la page casse le morceau Apple qui suit).
+  const pageMuette =
+    supportsNativeAppleMusic() &&
+    session?.game_type !== 'QUIZZ' &&
+    (sourceDuJeu === null || sourceDuJeu === 'apple_music');
   // fix/quiz-musique-avec-bouton — Thomas, 08/11 : au quiz, la musique
   // d'attente joue pendant TOUT le quiz (salle d'attente et questions), avec
   // un bouton toujours visible en haut de la console pour la couper ou la
@@ -1236,8 +1244,16 @@ function HostPageInner(): JSX.Element {
     session && session.status !== 'ENDED' ? session.id : null,
     hostSocket,
     'console',
+    { muette: pageMuette },
   );
   const decompteAffiche = useMinuitStore((s) => s.affiche);
+  const feteMinuit = useMinuitStore((s) => s.fete);
+  const fileRemplacee = useChansonMinuitApple({
+    apple,
+    fete: feteMinuit && pageMuette && appleConnected,
+    enManche: phase === 'roundPlaying',
+    enPause: session?.is_paused ?? false,
+  });
   const salon = useLobbyAmbiance({
     enabled:
       !decompteAffiche &&
@@ -1307,6 +1323,7 @@ function HostPageInner(): JSX.Element {
     // feat/next-track-preload — uniquement si le suivant est aussi un titre
     // Apple (pas de préchargement croisé Apple↔YouTube).
     nextPreloadId: nextPreload?.provider === 'apple_music' ? nextPreload.provider_track_id : null,
+    fileRemplacee,
   });
 
   // feat/native (phase 2) — sur iPad natif uniquement, pousse l'écran joueurs

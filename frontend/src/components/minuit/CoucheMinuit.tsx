@@ -32,6 +32,9 @@ import { useMinuitStore } from '../../stores/minuit.js';
 /** Marge pour les appareils dont l'horloge est fausse. */
 const VEILLE_MS = 30 * 60 * 1000;
 
+/** « Garder la pause » : la chanson s'arrête avant sa fin (la file du jeu suit). */
+const CHANSON_MAX_MS = 4 * 60 * 1000;
+
 function procheDeMinuit(): boolean {
   const reste = cibleNouvelAn(Date.now()) - Date.now();
   return reste < VEILLE_MS && reste > -VEILLE_MS;
@@ -125,18 +128,26 @@ export function CoucheMinuit(): JSX.Element | null {
     setRappelMasque(false);
   }, [cible]);
 
-  const visible =
-    !!partie && !!etat && !fermee && t >= etat.debut && (etat.reprise === null || t < etat.reprise);
+  // Fermer l'image à la croix n'arrête ni la pause ni la musique de minuit.
+  const enCours =
+    !!partie && !!etat && t >= etat.debut && (etat.reprise === null || t < etat.reprise);
+  const visible = enCours && !fermee;
+  const fete = enCours && !!etat && t >= etat.cible && t < etat.cible + CHANSON_MAX_MS;
+  const setFete = useMinuitStore((s) => s.setFete);
   useEffect(() => {
-    setAffiche(visible);
+    setAffiche(enCours);
     return () => setAffiche(false);
-  }, [visible, setAffiche]);
+  }, [enCours, setAffiche]);
+  useEffect(() => {
+    setFete(fete);
+    return () => setFete(false);
+  }, [fete, setFete]);
 
   // Le son : la console a déjà reçu des gestes (on y lance la musique) ; on
   // l'ouvre au premier geste venu pour qu'il soit prêt à minuit.
   const son = useRef<SonMinuit | null>(null);
   const [sonPret, setSonPret] = useState(false);
-  const sonore = partie?.role === 'console' && (veille || !!etat || demande);
+  const sonore = partie?.role === 'console' && !partie.muette && (veille || !!etat || demande);
   useEffect(() => {
     if (!sonore) return;
     const s = new SonMinuit();

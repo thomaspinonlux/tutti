@@ -16,26 +16,33 @@ export interface PartieMinuit {
   /** Jeton de participant (télécommande). */
   jeton: string | null;
   anglais: boolean;
+  /** iPad au blind test : la page ne joue aucun son (useChansonMinuitApple). */
+  muette: boolean;
 }
 
 interface Etat {
   partie: PartieMinuit | null;
-  /** Le décompte est à l'écran : la musique d'ambiance doit se taire. */
+  /** Le décompte est en cours : la musique d'ambiance doit se taire. */
   affiche: boolean;
+  /** Minuit vient de passer : c'est l'heure de la chanson. */
+  fete: boolean;
   /** Le bouton « Décompte » de la console a été touché : montrer le bandeau. */
   demande: boolean;
   setPartie: (p: PartieMinuit | null) => void;
   setAffiche: (a: boolean) => void;
   setDemande: (d: boolean) => void;
+  setFete: (f: boolean) => void;
 }
 
 export const useMinuitStore = create<Etat>((set) => ({
   partie: null,
   affiche: false,
   demande: false,
+  fete: false,
   setPartie: (partie) => set({ partie }),
   setAffiche: (affiche) => set({ affiche }),
   setDemande: (demande) => set({ demande }),
+  setFete: (fete) => set({ fete }),
 }));
 
 /** À appeler par une page de jeu. `sessionId` null : pas de partie en cours. */
@@ -43,13 +50,14 @@ export function useAnnoncerPartie(
   sessionId: string | null,
   socket: Socket | null,
   role: PartieMinuit['role'],
-  options: { jeton?: string | null; anglais?: boolean } = {},
+  options: { jeton?: string | null; anglais?: boolean; muette?: boolean } = {},
 ): void {
   const setPartie = useMinuitStore((s) => s.setPartie);
   const jeton = options.jeton ?? null;
   const anglais = options.anglais ?? false;
+  const muette = options.muette ?? false;
   useEffect(() => {
-    setPartie(sessionId ? { sessionId, socket, role, jeton, anglais } : null);
-  }, [sessionId, socket, role, jeton, anglais, setPartie]);
+    setPartie(sessionId ? { sessionId, socket, role, jeton, anglais, muette } : null);
+  }, [sessionId, socket, role, jeton, anglais, muette, setPartie]);
   useEffect(() => () => setPartie(null), [setPartie]);
 }

@@ -13,7 +13,7 @@
  * Une seule logique séquentielle, backend = autorité (aucun useEffect parallèle).
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MutableRefObject } from 'react';
 import type { CurrentTrackState } from '@tutti/shared';
 import type { UseAppleMusicPlayerResult } from './useAppleMusicPlayer.js';
 
@@ -31,6 +31,12 @@ interface Options {
    * (playPrepared) au lieu d'un chargement complet.
    */
   nextPreloadId?: string | null;
+  /**
+   * feat/decompte-nouvel-an — vrai si la chanson de minuit a pris la place du
+   * morceau dans le lecteur : à la reprise on RELANCE le morceau (« reprendre »
+   * relancerait la chanson).
+   */
+  fileRemplacee?: MutableRefObject<boolean>;
 }
 
 export function useAppleMusicAudioSync({
@@ -39,6 +45,7 @@ export function useAppleMusicAudioSync({
   isPaused,
   enabled = true,
   nextPreloadId = null,
+  fileRemplacee,
 }: Options): void {
   const prevTrackIdRef = useRef<string | null>(null);
   const prevStartedAtRef = useRef<string | null>(null);
@@ -121,6 +128,7 @@ export function useAppleMusicAudioSync({
     // Cas 4 : nouveau track → bascule INSTANTANÉE si préchargé, sinon play.
     // Restart du même track (started_at change) → toujours un play complet.
     if (trackIdChanged || startedAtChanged) {
+      if (fileRemplacee) fileRemplacee.current = false;
       const target = currentTrack.provider_track_id;
       // fix/ancien-morceau-qui-revient — LE LANCEMENT LE PLUS RÉCENT GAGNE.
       // Rien ne vérifiait, après l'attente, que le morceau visé était toujours
@@ -145,7 +153,19 @@ export function useAppleMusicAudioSync({
     // Cas 5 : changement de pause uniquement (track inchangé)
     if (isPaused !== prevIsPausedRef.current) {
       if (isPaused) void apple.pause();
-      else void apple.resume();
+      else if (fileRemplacee?.current) {
+        fileRemplacee.current = false;
+        lastPreparedRef.current = null;
+        const jeton = ++jetonLancementRef.current;
+        const target = currentTrack.provider_track_id;
+        void apple.play(target).then((ok) => {
+          // Un refus passager (commande encore en cours) : un second essai.
+          if (ok || jeton !== jetonLancementRef.current) return;
+          window.setTimeout(() => {
+            if (jeton === jetonLancementRef.current) void appleRef.current.play(target);
+          }, 2500);
+        });
+      } else void apple.resume();
       prevIsPausedRef.current = isPaused;
     }
 
@@ -167,5 +187,6 @@ export function useAppleMusicAudioSync({
     currentTrack?.provider_track_id,
     isPaused,
     nextPreloadId,
+    fileRemplacee,
   ]);
 }
