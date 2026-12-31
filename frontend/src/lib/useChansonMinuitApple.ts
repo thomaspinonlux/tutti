@@ -24,8 +24,14 @@ export const CHANSON_MINUIT_APPLE = '1444107530';
 /** La partie reprend juste après : on ne met en pause que si elle ne l'a pas fait. */
 const ATTENTE_REPRISE_MS = 1500;
 
+/** Lecteur occupé (la musique de fond lui rend la main) : on réessaie. */
+const ESSAIS = 4;
+const ECART_ESSAIS_MS = 1500;
+
 interface Options {
   apple: UseAppleMusicPlayerResult;
+  /** Le décompte est affiché avant minuit : la musique d'attente sert de fond. */
+  fond: boolean;
   /** Minuit est passé, la fête est à l'écran, et le son passe par Apple. */
   fete: boolean;
   /** Une manche est en cours (sinon la musique d'attente reprend seule). */
@@ -35,36 +41,58 @@ interface Options {
 
 export function useChansonMinuitApple({
   apple,
+  fond,
   fete,
   enManche,
   enPause,
 }: Options): MutableRefObject<boolean> {
-  /** Vrai tant que la file du lecteur contient la chanson à la place du jeu. */
+  /** Vrai tant que la file du lecteur contient autre chose que le morceau du jeu. */
   const fileRemplacee = useRef(false);
   const appleRef = useRef(apple);
   appleRef.current = apple;
   const etatRef = useRef({ enManche, enPause });
   etatRef.current = { enManche, enPause };
 
+  // Dès que la musique de fond ou la chanson prend le lecteur, « reprendre »
+  // ne vaut plus : le morceau du jeu devra être relancé.
+  const occupe = fond || fete;
   useEffect(() => {
-    if (!fete) return;
+    if (!occupe) return;
     fileRemplacee.current = true;
-    remoteLog('minuit', 'chanson de minuit demandée au lecteur Apple', {
-      id: CHANSON_MINUIT_APPLE,
-    });
-    void appleRef.current.play(CHANSON_MINUIT_APPLE).then((ok) => {
-      // Entre deux manches, le lecteur du jeu est au repos et refuse : on passe
-      // par le pont, comme la musique d'attente.
-      if (ok || !nativeMusicKit.isAvailable()) return;
-      void nativeMusicKit.play(CHANSON_MINUIT_APPLE).catch(() => undefined);
-    });
     return () => {
-      // Pas d'annulation au démontage : si la partie est toujours en pause
-      // (« garder la pause »), la chanson doit s'arrêter.
+      // La partie reprend juste après. Si elle reste en pause (« garder la
+      // pause », pause de l'animateur), la musique doit s'arrêter.
       window.setTimeout(() => {
         const e = etatRef.current;
         if (fileRemplacee.current && e.enManche && e.enPause) void appleRef.current.pause();
       }, ATTENTE_REPRISE_MS);
+    };
+  }, [occupe]);
+
+  useEffect(() => {
+    if (!fete) return;
+    let vivant = true;
+    remoteLog('minuit', 'chanson de minuit demandée au lecteur Apple', {
+      id: CHANSON_MINUIT_APPLE,
+    });
+    const essayer = async (essai: number): Promise<void> => {
+      if (!vivant) return;
+      let ok = await appleRef.current.play(CHANSON_MINUIT_APPLE);
+      // Entre deux manches, le lecteur du jeu est au repos et refuse : on passe
+      // par le pont, comme la musique d'attente.
+      if (!ok && vivant && nativeMusicKit.isAvailable()) {
+        ok = await nativeMusicKit
+          .play(CHANSON_MINUIT_APPLE)
+          .then((r) => r.ok)
+          .catch(() => false);
+      }
+      if (ok || !vivant) return;
+      if (essai < ESSAIS) window.setTimeout(() => void essayer(essai + 1), ECART_ESSAIS_MS);
+      else remoteLog('minuit', 'chanson de minuit : pas démarrée', {}, 'warn');
+    };
+    void essayer(1);
+    return () => {
+      vivant = false;
     };
   }, [fete]);
 

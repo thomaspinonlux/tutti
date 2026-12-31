@@ -1248,15 +1248,16 @@ function HostPageInner(): JSX.Element {
   );
   const decompteAffiche = useMinuitStore((s) => s.affiche);
   const feteMinuit = useMinuitStore((s) => s.fete);
+  const decompteAvant = useMinuitStore((s) => s.avant);
   const fileRemplacee = useChansonMinuitApple({
     apple,
+    fond: decompteAvant && appleSeul,
     fete: feteMinuit && pageMuette && appleConnected,
     enManche: phase === 'roundPlaying',
     enPause: session?.is_paused ?? false,
   });
   const salon = useLobbyAmbiance({
     enabled:
-      !decompteAffiche &&
       ambianceChargee &&
       appleStatusLoaded &&
       // Web : on attend de connaître la partie (quiz ou blind test) et, au blind
@@ -1264,24 +1265,32 @@ function HostPageInner(): JSX.Element {
       // boucle partait une seconde avant d'être coupée par la playlist.
       (isCapacitorNative() ||
         (!!session && (!appleConnected || jetonAppleRegle || session.game_type === 'QUIZZ'))) &&
-      (session?.game_type === 'QUIZZ'
-        ? session.status !== 'ENDED' && !musiqueQuizCoupee && !quizMediaEnCours
-        : effectivePhase === 'waiting' ||
-          effectivePhase === 'intermission' ||
-          effectivePhase === 'roundSelection'),
+      // feat/decompte-nouvel-an — pendant le décompte, la musique d'attente
+      // sert de fond jusqu'à minuit (31/12 : « qu'on n'ait pas le décompte dans
+      // le vide »), puis se tait pour la chanson de minuit.
+      (decompteAvant ||
+        (!decompteAffiche &&
+          (session?.game_type === 'QUIZZ'
+            ? session.status !== 'ENDED' && !musiqueQuizCoupee && !quizMediaEnCours
+            : effectivePhase === 'waiting' ||
+              effectivePhase === 'intermission' ||
+              effectivePhase === 'roundSelection'))),
     playlistId: ambiance.playlistId,
     aleatoire: ambiance.aleatoire,
     appleSeul,
-    sortieVersJeu: appleSeul && effectivePhase === 'roundPlaying',
+    sortieVersJeu: appleSeul && (effectivePhase === 'roundPlaying' || feteMinuit),
     pauseSiEchec: appleSeul && effectivePhase !== 'waiting',
-    web: ambianceAppleWeb
-      ? {
-          pret: apple.status === 'ready' && apple.isAuthorized,
-          enEchec: apple.status === 'error' || (apple.status === 'ready' && !apple.isAuthorized),
-          jouer: apple.playAmbiance,
-          arreter: apple.stopAmbiance,
-        }
-      : null,
+    // Sur le web, le fond du décompte est la boucle intégrée : la playlist
+    // Apple prendrait la file du morceau en pause.
+    web:
+      ambianceAppleWeb && !decompteAffiche
+        ? {
+            pret: apple.status === 'ready' && apple.isAuthorized,
+            enEchec: apple.status === 'error' || (apple.status === 'ready' && !apple.isAuthorized),
+            jouer: apple.playAmbiance,
+            arreter: apple.stopAmbiance,
+          }
+        : null,
   });
   // feat/detect-content-blocker-youtube — lit isStandalone pour adapter
   // les instructions du ContentBlockerWarning (PWA vs Safari classique).
@@ -1377,6 +1386,8 @@ function HostPageInner(): JSX.Element {
     // fix/un-seul-lecteur — hors manche, le lecteur joue la musique d'attente :
     // le garde de fin (fait pour le morceau du jeu) la couperait.
     if (phase !== 'roundPlaying') return;
+    // Pendant le décompte, le lecteur joue le fond puis la chanson de minuit.
+    if (decompteAffiche) return;
     // Changement de morceau : réarme la période de grâce (le lecteur met
     // 1-2 s à refléter le nouveau titre — aucun garde pendant ce temps).
     if (appleGuardTrackRef.current !== currentTrack.track_id) {
@@ -1395,7 +1406,14 @@ function HostPageInner(): JSX.Element {
       void apple.pause();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apple.positionMs, apple.durationMs, currentTrack?.track_id, currentTrack?.provider, phase]);
+  }, [
+    apple.positionMs,
+    apple.durationMs,
+    currentTrack?.track_id,
+    currentTrack?.provider,
+    phase,
+    decompteAffiche,
+  ]);
 
   // fix/live-sync-check — CONTRÔLE PERMANENT DE SYNCHRO (toutes les 2 s) :
   // compare l'identité du morceau RÉELLEMENT en lecture (sonde du lecteur)

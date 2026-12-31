@@ -57,8 +57,13 @@ export const decompte = new ConducteurDecompte({
   },
 });
 
+/** Le décompte se programme d'office dans les six dernières minutes. */
+const D_OFFICE_MS = 6 * 60 * 1000;
+/** L'animateur peut l'afficher lui-même jusqu'à une heure avant minuit. */
+const EN_AVANCE_MAX_MS = 61 * 60 * 1000;
+
 const corps = z.object({
-  action: z.enum(['programmer', 'repetition', 'garder_pause', 'arreter']),
+  action: z.enum(['programmer', 'auto', 'maintenant', 'repetition', 'garder_pause', 'arreter']),
 });
 
 /** Minuit du 31 décembre à Luxembourg (UTC+1), le prochain. */
@@ -78,6 +83,17 @@ export async function commanderDecompte(
   switch (p.data.action) {
     case 'programmer':
       return { etat: decompte.programmer(sessionId, prochainNouvelAn()) };
+    case 'auto': {
+      const cible = prochainNouvelAn();
+      // D'office seulement dans les dernières minutes de l'année.
+      if (cible - Date.now() > D_OFFICE_MS) return { etat: decompte.lire(sessionId) };
+      return { etat: decompte.programmerDOffice(sessionId, cible) };
+    }
+    case 'maintenant': {
+      const cible = prochainNouvelAn();
+      if (cible - Date.now() > EN_AVANCE_MAX_MS) return null;
+      return { etat: decompte.programmer(sessionId, cible, false, Date.now()) };
+    }
     case 'repetition':
       return { etat: decompte.programmer(sessionId, Date.now() + 40_000, true) };
     case 'garder_pause':

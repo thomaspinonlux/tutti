@@ -150,10 +150,20 @@ export interface EtatDecompte {
   repetition: boolean;
 }
 
-export type ActionDecompte = 'programmer' | 'repetition' | 'garder_pause' | 'arreter';
+export type ActionDecompte =
+  | 'programmer'
+  | 'auto'
+  | 'maintenant'
+  | 'repetition'
+  | 'garder_pause'
+  | 'arreter';
 
-/** La console propose le décompte à partir de cinq minutes avant minuit. */
+/** La console programme le décompte d'office cinq minutes avant minuit. */
 export const PROPOSITION_MS = 5 * 60 * 1000;
+/** La partie se met en pause ce temps-là avant minuit (comme le serveur). */
+export const AVANCE_MS = 30_000;
+/** L'animateur peut afficher le décompte lui-même jusqu'à une heure avant. */
+export const EN_AVANCE_MS = 60 * 60 * 1000;
 
 export async function lireDecompte(sessionId: string): Promise<EtatDecompte | null> {
   const r = await api<{ etat: EtatDecompte | null }>(

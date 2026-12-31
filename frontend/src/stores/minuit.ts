@@ -24,6 +24,8 @@ interface Etat {
   partie: PartieMinuit | null;
   /** Le décompte est en cours : la musique d'ambiance doit se taire. */
   affiche: boolean;
+  /** Le décompte est en cours et minuit n'est pas passé : musique de fond. */
+  avant: boolean;
   /** Minuit vient de passer : c'est l'heure de la chanson. */
   fete: boolean;
   /** Le bouton « Décompte » de la console a été touché : montrer le bandeau. */
@@ -32,6 +34,7 @@ interface Etat {
   setAffiche: (a: boolean) => void;
   setDemande: (d: boolean) => void;
   setFete: (f: boolean) => void;
+  setAvant: (a: boolean) => void;
 }
 
 export const useMinuitStore = create<Etat>((set) => ({
@@ -39,10 +42,12 @@ export const useMinuitStore = create<Etat>((set) => ({
   affiche: false,
   demande: false,
   fete: false,
+  avant: false,
   setPartie: (partie) => set({ partie }),
   setAffiche: (affiche) => set({ affiche }),
   setDemande: (demande) => set({ demande }),
   setFete: (fete) => set({ fete }),
+  setAvant: (avant) => set({ avant }),
 }));
 
 /** À appeler par une page de jeu. `sessionId` null : pas de partie en cours. */

@@ -91,3 +91,34 @@ test('décompte : deux acceptations ne relancent rien', async () => {
   assert.deepEqual(journal, ['etat']);
   await c.arreter('s');
 });
+
+test('décompte : affiché en avance, la pause tombe tout de suite', async () => {
+  const { c, partie } = banc();
+  const cible = Date.now() + 1500;
+  const e = c.programmer('s', cible, false, Date.now());
+  assert.ok(e.debut <= Date.now());
+  await attendre(60);
+  assert.equal(partie.pause, true);
+  // Une programmation d'office qui arrive ensuite ne retarde rien.
+  assert.equal(c.programmerDOffice('s', cible)?.debut, e.debut);
+  await c.arreter('s');
+  assert.equal(partie.pause, false, 'retour au jeu');
+});
+
+test('décompte : retour au jeu après un affichage en avance, le décompte reste prévu', async () => {
+  const c = new ConducteurDecompte(
+    { pauser: async () => true, reprendre: async () => undefined, diffuser: () => undefined },
+    200,
+    300,
+  );
+  const cible = Date.now() + 20_000;
+  c.programmer('s', cible, false, Date.now());
+  await attendre(30);
+  await c.arreter('s');
+  assert.equal(c.lire('s')?.debut, cible - 200, 'reprogrammé 30 s (ici 200 ms) avant minuit');
+  await c.arreter('s');
+  assert.equal(c.lire('s'), null);
+  assert.equal(c.programmerDOffice('s', cible), null, 'annulé : plus rien d’office');
+  assert.ok(c.programmer('s', cible), 'mais l’animateur peut le relancer');
+  await c.arreter('s');
+});

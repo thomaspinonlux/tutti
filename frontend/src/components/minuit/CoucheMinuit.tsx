@@ -17,6 +17,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DecompteMinuit } from './DecompteMinuit.js';
 import { Icone } from '../ui/Icone.js';
 import {
+  AVANCE_MS,
+  EN_AVANCE_MS,
   PROPOSITION_MS,
   cibleNouvelAn,
   commanderDecompte,
@@ -33,6 +35,7 @@ import { useMinuitStore } from '../../stores/minuit.js';
 const VEILLE_MS = 30 * 60 * 1000;
 
 /** « Garder la pause » : la chanson s'arrête avant sa fin (la file du jeu suit). */
+const RAPPEL_MS = 60_000;
 const CHANSON_MAX_MS = 4 * 60 * 1000;
 
 function procheDeMinuit(): boolean {
@@ -55,7 +58,6 @@ export function CoucheMinuit(): JSX.Element | null {
 
   const [etat, setEtat] = useState<EtatDecompte | null>(null);
   const [veille, setVeille] = useState(procheDeMinuit);
-  const [refusee, setRefusee] = useState(false);
   const [fermee, setFermee] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState(false);
@@ -88,7 +90,6 @@ export function CoucheMinuit(): JSX.Element | null {
   // plan ; reçu en direct ; relu de temps en temps autour de minuit.
   useEffect(() => {
     setEtat(null);
-    setRefusee(false);
     setFermee(false);
     if (!sessionId) return;
     let vivant = true;
@@ -142,6 +143,12 @@ export function CoucheMinuit(): JSX.Element | null {
     setFete(fete);
     return () => setFete(false);
   }, [fete, setFete]);
+  const avant = enCours && !!etat && t < etat.cible;
+  const setAvant = useMinuitStore((s) => s.setAvant);
+  useEffect(() => {
+    setAvant(avant);
+    return () => setAvant(false);
+  }, [avant, setAvant]);
 
   // Le son : la console a déjà reçu des gestes (on y lance la musique) ; on
   // l'ouvre au premier geste venu pour qu'il soit prêt à minuit.
@@ -179,6 +186,25 @@ export function CoucheMinuit(): JSX.Element | null {
     },
     [sessionId, jeton],
   );
+
+  // D'office : dans les cinq dernières minutes, la console (ou la télécommande)
+  // programme le décompte sans rien demander. Le serveur refuse si un animateur
+  // l'a annulé, et ne fait rien si c'est déjà programmé.
+  const dOffice = useRef<number | null>(null);
+  const cibleReelle = cibleNouvelAn(t);
+  const aProgrammer =
+    pilote && !!sessionId && !etat && cibleReelle - t <= PROPOSITION_MS && cibleReelle - t > 3000;
+  useEffect(() => {
+    if (!aProgrammer || !sessionId || dOffice.current === cibleReelle) return;
+    dOffice.current = cibleReelle;
+    commanderDecompte(sessionId, 'auto', jeton)
+      .then((e) => e && setEtat(e))
+      .catch(() => {
+        window.setTimeout(() => {
+          dOffice.current = null;
+        }, 5000);
+      });
+  }, [aProgrammer, sessionId, cibleReelle, jeton, t]);
 
   if (!partie) return null;
 
@@ -233,7 +259,11 @@ export function CoucheMinuit(): JSX.Element | null {
               onClick={() => commander('arreter')}
               className={`${BOUTON} bg-white text-[#0e0d17]`}
             >
-              {apres ? 'Reprendre la partie' : 'Annuler le décompte'}
+              {apres
+                ? 'Reprendre la partie'
+                : t < etat.cible - AVANCE_MS - 5000
+                  ? 'Revenir au jeu'
+                  : 'Annuler le décompte'}
             </button>
             {etat.reprise !== null ? (
               <button
@@ -271,7 +301,8 @@ export function CoucheMinuit(): JSX.Element | null {
 
   // Accepté, pas encore commencé : un rappel discret, annulable.
   if (etat && t < etat.debut) {
-    if (rappelMasque && !demande) return null;
+    // Le rappel ne vient de lui-même que dans la dernière minute.
+    if ((rappelMasque || etat.debut - t > RAPPEL_MS) && !demande) return null;
     return (
       <Bandeau
         onFermer={() => {
@@ -280,10 +311,20 @@ export function CoucheMinuit(): JSX.Element | null {
         }}
       >
         <p className="min-w-0 basis-full font-semibold sm:flex-1 sm:basis-0">
-          Décompte prévu dans{' '}
+          Décompte de minuit prévu dans{' '}
           <span className="tabular-nums">{secondesRestantes(etat.debut - t)} s</span> : la partie se
           mettra en pause toute seule.
+          {erreur && <span className="block text-[#ff8aa5]">Non pris en compte, réessayez.</span>}
         </p>
+        <button
+          type="button"
+          disabled={envoi}
+          data-testid="minuit-maintenant"
+          onClick={() => commander('maintenant')}
+          className={`${BOUTON} bg-[#ff3366] text-white`}
+        >
+          Afficher maintenant
+        </button>
         <button
           type="button"
           disabled={envoi}
@@ -324,44 +365,49 @@ export function CoucheMinuit(): JSX.Element | null {
     );
   }
 
-  const reste = cibleNouvelAn(t) - t;
+  // Rien de programmé : le bandeau ne vient que sur demande (bouton de la console).
+  if (etat || !demande) return null;
+  const reste = cibleReelle - t;
   const heure = reste > 5000 && reste <= PROPOSITION_MS;
-  // Le bouton de la console ouvre le bandeau à tout moment ; dans la dernière
-  // demi-heure il permet aussi de programmer le vrai décompte.
-  const programmable = reste > 5000 && reste <= VEILLE_MS;
-  if (etat || (!demande && (refusee || !heure))) return null;
+  const enAvance = reste > 5000 && reste <= EN_AVANCE_MS;
   return (
-    <Bandeau
-      onFermer={() => {
-        setDemande(false);
-        if (heure) setRefusee(true);
-      }}
-    >
+    <Bandeau onFermer={() => setDemande(false)}>
       <p className="min-w-0 basis-full font-semibold sm:flex-1 sm:basis-0">
-        {programmable
-          ? 'Minuit approche. Lancer le décompte sur tous les écrans ? La partie se mettra en pause 30 secondes avant.'
-          : 'Décompte de minuit. Le 31 à 23 h 55, cette console proposera de le lancer. Pour l’essayer : faux minuit dans 40 secondes, sur tous les écrans de cette partie.'}
+        {enAvance
+          ? 'Décompte de minuit. Il se lance tout seul 30 secondes avant minuit. Vous pouvez aussi l’afficher dès maintenant : la partie se met en pause, avec une musique de fond jusqu’à minuit.'
+          : 'Décompte de minuit. Le 31, il se lance tout seul 30 secondes avant minuit. Pour l’essayer : faux minuit dans 40 secondes, sur tous les écrans de cette partie.'}
         {erreur && <span className="block text-[#ff8aa5]">Non pris en compte, réessayez.</span>}
       </p>
-      {programmable && (
+      {enAvance && (
+        <button
+          type="button"
+          disabled={envoi}
+          data-testid="minuit-maintenant"
+          onClick={() => commander('maintenant')}
+          className={`${BOUTON} bg-[#ff3366] text-white`}
+        >
+          Afficher maintenant
+        </button>
+      )}
+      {heure && (
         <button
           type="button"
           disabled={envoi}
           data-testid="minuit-accepter"
           onClick={() => commander('programmer')}
-          className={`${BOUTON} bg-[#ff3366] text-white`}
+          className={`${BOUTON} border border-white/30 text-white`}
         >
-          Lancer le décompte
+          Le reprogrammer
         </button>
       )}
       {!heure && (
         <button
           type="button"
           disabled={envoi}
-          data-testid={programmable ? 'minuit-repeter' : 'minuit-accepter'}
+          data-testid={enAvance ? 'minuit-repeter' : 'minuit-accepter'}
           onClick={() => commander('repetition')}
           className={`${BOUTON} ${
-            programmable ? 'border border-white/30 text-white' : 'bg-[#ff3366] text-white'
+            enAvance ? 'border border-white/30 text-white' : 'bg-[#ff3366] text-white'
           }`}
         >
           Répéter

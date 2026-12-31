@@ -152,8 +152,10 @@ export function useAppleMusicAudioSync({
 
     // Cas 5 : changement de pause uniquement (track inchangé)
     if (isPaused !== prevIsPausedRef.current) {
-      if (isPaused) void apple.pause();
-      else if (fileRemplacee?.current) {
+      // La musique de fond du décompte a déjà pris le lecteur : on la laisse.
+      if (isPaused) {
+        if (!fileRemplacee?.current) void apple.pause();
+      } else if (fileRemplacee?.current) {
         fileRemplacee.current = false;
         lastPreparedRef.current = null;
         const jeton = ++jetonLancementRef.current;

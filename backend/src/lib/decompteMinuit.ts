@@ -14,8 +14,9 @@
  *   cible      → minuit, animation Bonne année
  *   reprise    → 90 s plus tard, la partie reprend seule (sauf « garder la pause »)
  *
- * Rien n'est programmé sans l'accord d'un animateur. L'état vit en mémoire :
- * si le serveur redémarre, il est perdu et la console repropose le décompte.
+ * La console le programme d'office à 23 h 55 ; un animateur peut l'annuler,
+ * ou l'afficher plus tôt. L'état vit en mémoire : si le serveur redémarre, il
+ * est perdu et la console le reprogramme.
  */
 
 /** Le décompte s'affiche ce nombre de millisecondes avant minuit. */
@@ -50,6 +51,8 @@ interface Entree {
 
 export class ConducteurDecompte {
   private readonly parties = new Map<string, Entree>();
+  /** Minuit annulé par un animateur : on ne le reprogramme pas d'office. */
+  private readonly refus = new Map<string, number>();
 
   constructor(
     private readonly pilote: PiloteDecompte,
@@ -61,27 +64,39 @@ export class ConducteurDecompte {
     return this.parties.get(sessionId)?.etat ?? null;
   }
 
-  programmer(sessionId: string, cible: number, repetition = false): EtatDecompte {
+  /**
+   * `des` : instant où le décompte s'affiche et où la partie se met en pause.
+   * Par défaut 30 s avant minuit ; plus tôt si l'animateur l'affiche lui-même.
+   */
+  programmer(sessionId: string, cible: number, repetition = false, des?: number): EtatDecompte {
     const deja = this.parties.get(sessionId);
+    const debut = Math.min(des ?? Infinity, cible - this.avanceMs);
     // Deux animateurs acceptent en même temps : le second ne relance rien.
-    if (deja && Math.abs(deja.etat.cible - cible) < 1000) return deja.etat;
-    const etat: EtatDecompte = {
-      debut: cible - this.avanceMs,
-      cible,
-      reprise: cible + this.repriseMs,
-      repetition,
-    };
+    if (deja && Math.abs(deja.etat.cible - cible) < 1000 && deja.etat.debut <= debut) {
+      return deja.etat;
+    }
+    this.refus.delete(sessionId);
+    const etat: EtatDecompte = { debut, cible, reprise: cible + this.repriseMs, repetition };
     if (deja) deja.minuteurs.forEach(clearTimeout);
     const entree: Entree = { etat, notrePause: deja?.notrePause ?? false, minuteurs: [] };
     this.parties.set(sessionId, entree);
     // La pause est redemandée juste avant minuit : un morceau lancé pendant le
     // décompte relâche la pause (gameplayCore), et la musique couvrirait tout.
-    for (const quand of [etat.debut, cible - this.avanceMs / 2, cible - this.avanceMs / 20]) {
+    for (const quand of [debut, cible - this.avanceMs / 2, cible - this.avanceMs / 20]) {
       this.a(entree, quand, () => this.pause(sessionId, entree));
     }
     this.a(entree, etat.reprise!, () => this.terminer(sessionId, entree));
     this.pilote.diffuser(sessionId, etat);
     return etat;
+  }
+
+  /**
+   * Programmation d'office, sans geste (31/12 : « tu programmes un switch […]
+   * 30 secondes avant minuit »). Sans effet si un animateur a annulé ce minuit-là.
+   */
+  programmerDOffice(sessionId: string, cible: number): EtatDecompte | null {
+    if (this.refus.get(sessionId) === cible) return this.lire(sessionId);
+    return this.programmer(sessionId, cible);
   }
 
   /** Plus de reprise automatique : la partie reste en pause. */
@@ -102,10 +117,22 @@ export class ConducteurDecompte {
     return e.etat;
   }
 
-  /** Annule avant minuit, ou reprend la partie tout de suite après. */
+  /**
+   * Avant minuit : annule (et on ne reprogramme plus d'office) — sauf si le
+   * décompte avait été affiché EN AVANCE par l'animateur : il revient au jeu,
+   * et le décompte d'office reste prévu 30 s avant minuit.
+   * Après minuit : reprend la partie tout de suite.
+   */
   async arreter(sessionId: string): Promise<void> {
     const e = this.parties.get(sessionId);
-    if (e) await this.terminer(sessionId, e);
+    if (!e) return;
+    const { cible, debut, repetition } = e.etat;
+    const t = Date.now();
+    const enAvance = !repetition && t >= debut && t < cible - this.avanceMs - 5000;
+    await this.terminer(sessionId, e);
+    if (repetition || t >= cible) return;
+    if (enAvance) this.programmer(sessionId, cible);
+    else this.refus.set(sessionId, cible);
   }
 
   private a(e: Entree, quand: number, faire: () => Promise<void>): void {
