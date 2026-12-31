@@ -100,6 +100,7 @@ export async function commanderDecompte(
       return { etat: decompte.garderPause(sessionId) };
     case 'arreter':
       await decompte.arreter(sessionId);
-      return { etat: null };
+      // Après un affichage en avance, le décompte d'office reste programmé.
+      return { etat: decompte.lire(sessionId) };
   }
 }
