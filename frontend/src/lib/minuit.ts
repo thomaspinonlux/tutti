@@ -193,7 +193,15 @@ export async function commanderDecompte(
   return r.etat;
 }
 
-/** Le décompte se montre dans les menus du 15 décembre au 2 janvier. */
+/**
+ * Thomas, 01/01/2027 : « tu peux arrêter le compte à rebours. On va pas
+ * remettre pour l'année prochaine ». Éteint : plus de boutons, plus de
+ * décompte d'office dans une partie. Le code reste, il suffit de rallumer ici.
+ */
+export const DECOMPTE_ACTIF = false;
+
+/** Le décompte se montre dans les menus du 15 décembre au 2 janvier (s'il est allumé). */
 export function saisonNouvelAn(d = new Date()): boolean {
+  if (!DECOMPTE_ACTIF) return false;
   return (d.getMonth() === 11 && d.getDate() >= 15) || (d.getMonth() === 0 && d.getDate() <= 2);
 }

@@ -49,6 +49,7 @@ import { TermsPage } from './pages/legal/TermsPage.js';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner.js';
 import { AvecRetour } from './components/RetourFlottant.js';
 import { CoucheMinuit } from './components/minuit/CoucheMinuit.js';
+import { DECOMPTE_ACTIF } from './lib/minuit.js';
 import { DebugOverlay } from './components/DebugOverlay.js';
 import { ScreenApercuPage } from './pages/screen/ScreenApercuPage.js';
 import { PlayApercuPage } from './pages/play/PlayApercuPage.js';
@@ -134,7 +135,7 @@ function App(): JSX.Element {
           d'auto-reload (casserait une partie host en cours). */}
       <PwaUpdateBanner />
       {/* feat/decompte-nouvel-an — le décompte par-dessus une partie en cours. */}
-      <CoucheMinuit />
+      {DECOMPTE_ACTIF && <CoucheMinuit />}
       {/* feat/debug-audio-overlay — overlay temporaire diagnostic audio PWA
           Safari. Activé via `?debug=audio` ou localStorage `debugAudio=true`.
           Sinon → return null (zero coût). */}
